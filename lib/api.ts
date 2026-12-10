@@ -67,6 +67,7 @@ export async function fetchReports(): Promise<ReportRow[]> {
 // ---- Writes (RPCs) ---------------------------------------------------------
 export const itemUpsert = (p: Record<string, unknown>) => rpc<string>("item_upsert", { p });
 export const itemDelete = (p_item: string) => rpc<string>("item_delete", { p_item });
+export const itemsImport = (rows: Record<string, unknown>[]) => rpc<number>("items_import", { p: rows });
 export const receive = (p_item: string, p_qty: number, p_unit_price: number | null, p_supplier: string | null) =>
   rpc<string>("receive", { p_item, p_qty, p_unit_price, p_supplier });
 export const whAdjust = (p_item: string, p_delta: number, p_note: string | null) =>

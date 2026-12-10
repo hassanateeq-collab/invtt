@@ -2,15 +2,15 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
-  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2,
+  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload,
 } from "lucide-react";
 import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers,
-  itemUpsert, itemDelete, receive, whAdjust, requisitionDecide, dispatchCreate, dispatchSend, signOut,
+  itemUpsert, itemDelete, itemsImport, receive, whAdjust, requisitionDecide, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword,
 } from "@/lib/api";
-import { money, num, fmtDate, Modal, Badge, Toast, csvDownload } from "@/lib/ui";
+import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "dashboard" | "warehouse" | "reports" | "requisitions" | "branches" | "dispatches" | "users";
@@ -126,6 +126,7 @@ function WarehouseTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged:
   const [addNew, setAddNew] = useState(false);
   const [rec, setRec] = useState<ItemWH | null>(null);
   const [adj, setAdj] = useState<ItemWH | null>(null);
+  const [importing, setImporting] = useState(false);
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
     return s ? items.filter((i) => (i.name + " " + i.sku + " " + (i.company ?? "")).toLowerCase().includes(s)) : items;
@@ -145,6 +146,7 @@ function WarehouseTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged:
       <div className="toolbar">
         <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items…" /></div>
         <div className="spacer" />
+        <button className="btn sec" onClick={() => setImporting(true)}><Upload size={15} /> Import data</button>
         <button className="btn sec" onClick={exportCsv}><Download size={15} /> Download CSV</button>
         <button className="btn" onClick={() => setAddNew(true)}><Plus size={15} /> Add item</button>
       </div>
@@ -181,7 +183,87 @@ function WarehouseTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged:
       {(addNew || edit) && <ItemModal item={edit} onClose={() => { setAddNew(false); setEdit(null); }} onSaved={async (m) => { setAddNew(false); setEdit(null); flash(m); await onChanged(); }} />}
       {rec && <ReceiveModal item={rec} onClose={() => setRec(null)} onSaved={async (m) => { setRec(null); flash(m); await onChanged(); }} />}
       {adj && <AdjustModal item={adj} onClose={() => setAdj(null)} onSaved={async (m) => { setAdj(null); flash(m); await onChanged(); }} />}
+      {importing && <ImportModal onClose={() => setImporting(false)} onSaved={async (m) => { setImporting(false); flash(m); await onChanged(); }} />}
     </>
+  );
+}
+
+function ImportModal({ onClose, onSaved }: { onClose: () => void; onSaved: (m: string) => void }) {
+  const [rows, setRows] = useState<Record<string, unknown>[]>([]);
+  const [fileName, setFileName] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  function pick(key: string, header: string[], r: string[]): string {
+    const aliases: Record<string, string[]> = {
+      name: ["item", "name", "items", "item name"],
+      company: ["company", "brand", "company names"],
+      category: ["category"],
+      packaging: ["packaging", "unit", "units"],
+      pack_size: ["weight", "pack size", "pack_size", "size"],
+      unit_price: ["unit price", "price", "rate", "rates", "unit_price"],
+      wh_qty: ["in wh", "stock", "qty", "opening", "warehouse", "wh"],
+    };
+    const idx = header.findIndex((h) => (aliases[key] ?? []).includes(h.trim().toLowerCase()));
+    return idx >= 0 ? (r[idx] ?? "").trim() : "";
+  }
+
+  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]; if (!f) return;
+    setFileName(f.name); setErr(null);
+    try {
+      const text = await f.text();
+      const grid = parseCsv(text);
+      if (grid.length < 2) { setErr("No data rows found."); setRows([]); return; }
+      const header = grid[0].map((h) => h.trim().toLowerCase());
+      const parsed: Record<string, unknown>[] = [];
+      for (const r of grid.slice(1)) {
+        const name = pick("name", header, r);
+        if (!name) continue;
+        const priceRaw = pick("unit_price", header, r).replace(/[^0-9.\-]/g, "");
+        const qtyRaw = pick("wh_qty", header, r).replace(/[^0-9.\-]/g, "");
+        parsed.push({
+          name, company: pick("company", header, r) || null, category: pick("category", header, r) || null,
+          packaging: pick("packaging", header, r) || null, pack_size: pick("pack_size", header, r) || null,
+          unit_price: priceRaw ? Number(priceRaw) : 0, wh_qty: qtyRaw ? Number(qtyRaw) : 0,
+        });
+      }
+      if (!parsed.length) setErr("Couldn't find an 'Item' column with names.");
+      setRows(parsed);
+    } catch { setErr("Could not read the file."); }
+  }
+
+  async function run() {
+    setBusy(true);
+    try { const n = await itemsImport(rows); onSaved(`Imported ${n} item${n === 1 ? "" : "s"}`); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Import failed"); setBusy(false); }
+  }
+
+  return (
+    <Modal title="Import items from CSV" onClose={onClose} wide
+      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy || !rows.length} onClick={run}>Import {rows.length || ""} items</button></>}>
+      <div className="sub">
+        Upload a CSV. Recognised columns (any order, case-insensitive): <b>Item</b> (required), Company, Category,
+        Packaging, Weight, Unit price, In WH. Tip: use <b>Download CSV</b> as the template.
+      </div>
+      <div className="field">
+        <label>CSV file</label>
+        <input type="file" accept=".csv,text/csv" onChange={onFile} />
+      </div>
+      {fileName && <div className="sub">{fileName} · {rows.length} row{rows.length === 1 ? "" : "s"} ready</div>}
+      {err && <div className="ferr">{err}</div>}
+      {rows.length > 0 && (
+        <div style={{ maxHeight: 220, overflow: "auto", border: "1px solid var(--line)", borderRadius: 8 }}>
+          {rows.slice(0, 20).map((r, i) => (
+            <div className="dnrow" key={i} style={{ padding: "6px 12px" }}>
+              <span>{String(r.name)}<div className="sub">{[r.company, r.packaging, r.pack_size].filter(Boolean).join(" · ")}</div></span>
+              <b>{Number(r.unit_price) ? money(Number(r.unit_price)) : ""}{Number(r.wh_qty) ? ` · ${num(Number(r.wh_qty))} WH` : ""}</b>
+            </div>
+          ))}
+          {rows.length > 20 && <div className="sub" style={{ padding: "6px 12px" }}>+ {rows.length - 20} more…</div>}
+        </div>
+      )}
+    </Modal>
   );
 }
 
