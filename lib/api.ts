@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -166,6 +166,20 @@ export async function fetchWhLedger(from: string, to: string): Promise<WhLedgerR
 }
 export const whClosingSave = (date: string, lines: { item_id: string; qty: number }[]) =>
   rpc<void>("wh_closing_save", { p_date: date, p_lines: lines });
+
+// ---- Benchmarks + purchase order -------------------------------------------
+export async function fetchBenchmarks(): Promise<Benchmark[]> {
+  const { data, error } = await supabase.from("benchmarks").select("*");
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Benchmark[];
+}
+export const benchmarkSave = (lines: { item_id: string; monthly_qty: number; reorder_at: number | null }[]) =>
+  rpc<void>("benchmark_save", { p_lines: lines });
+export async function fetchPurchaseOrder(): Promise<PurchaseRow[]> {
+  const { data, error } = await supabase.from("v_purchase_order").select("*").order("name");
+  if (error) throw new Error(error.message);
+  return (data ?? []) as PurchaseRow[];
+}
 
 export async function fetchBranchInventory(): Promise<BranchInventory[]> {
   const { data, error } = await supabase.from("branch_inventory")

@@ -46,6 +46,25 @@ export interface BranchInventory {
   branch_inventory_lines: { qty: number; items: { sku: string; name: string } | null }[];
 }
 
+export interface Benchmark {
+  item_id: string;
+  monthly_qty: number;
+  reorder_at: number | null;
+}
+
+export interface PurchaseRow {
+  item_id: string;
+  sku: string;
+  name: string;
+  category: string | null;
+  packaging: string | null;
+  unit_price: number;
+  in_wh: number;
+  monthly_qty: number;
+  reorder_at: number;
+  suggested_order: number;
+}
+
 export interface WhLedgerRow {
   item_id: string;
   name: string;

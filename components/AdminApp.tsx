@@ -2,22 +2,22 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
-  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays,
+  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart,
 } from "lucide-react";
-import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow } from "@/lib/types";
+import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow } from "@/lib/types";
 import {
-  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave,
+  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
   itemUpsert, itemDelete, itemsImport, receive, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
-type Tab = "dashboard" | "warehouse" | "whdaily" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "users" | "vendors" | "settings";
+type Tab = "dashboard" | "warehouse" | "whdaily" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "benchmark" | "purchase" | "users" | "vendors" | "settings";
 const TITLES: Record<Tab, string> = {
   dashboard: "Dashboard", warehouse: "Warehouse stock", whdaily: "Warehouse daily inventory", receive: "Receive stock", reports: "Reports",
   requisitions: "Requisitions", branches: "Branch stock", dispatches: "Dispatches", usage: "Branch usage report",
-  users: "Users", vendors: "Vendors", settings: "Settings · Categories & Packaging",
+  benchmark: "Benchmark · monthly needs", purchase: "Purchase order", users: "Users", vendors: "Vendors", settings: "Settings · Categories & Packaging",
 };
 
 export function AdminApp({ profile }: { profile: Profile }) {
@@ -34,14 +34,16 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const [receivers, setReceivers] = useState<Receiver[]>([]);
   const [usage, setUsage] = useState<UsageRow[]>([]);
   const [cfg, setCfg] = useState<Record<string, string>>({});
+  const [benchmarks, setBenchmarks] = useState<Benchmark[]>([]);
+  const [purchase, setPurchase] = useState<PurchaseRow[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, i, s, r, d, rp, u, o, v, rc, ug, c] = await Promise.all([
-      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchConfig(),
+    const [l, i, s, r, d, rp, u, o, v, rc, ug, c, bm, po] = await Promise.all([
+      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchConfig(), fetchBenchmarks(), fetchPurchaseOrder(),
     ]);
-    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug); setCfg(c);
+    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug); setCfg(c); setBenchmarks(bm); setPurchase(po);
   }, []);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -51,6 +53,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
 
   const pending = reqs.filter((r) => r.status === "Pending").length;
   const requested = dispatches.filter((d) => d.status === "Requested").length;
+  const toOrder = purchase.length;
   const groups: NavGroup[] = [
     { group: "Overview", items: [{ key: "dashboard", label: "Dashboard", icon: <LayoutDashboard size={18} /> }] },
     { group: "Warehouse", items: [
@@ -58,6 +61,10 @@ export function AdminApp({ profile }: { profile: Profile }) {
       { key: "whdaily", label: "Daily inventory", icon: <CalendarDays size={18} /> },
       { key: "receive", label: "Receive", icon: <PackagePlus size={18} /> },
       { key: "reports", label: "Reports", icon: <FileText size={18} /> },
+    ] },
+    { group: "Purchasing", items: [
+      { key: "benchmark", label: "Benchmark", icon: <Target size={18} /> },
+      { key: "purchase", label: "Purchase order", icon: <ShoppingCart size={18} />, count: toOrder, warn: true },
     ] },
     { group: "Branches", items: [
       { key: "requisitions", label: "Requisitions", icon: <ClipboardList size={18} />, count: pending, warn: true },
@@ -86,6 +93,8 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
       {tab === "dispatches" && <DispatchesTab dispatches={dispatches} onChanged={refresh} flash={flash} />}
       {tab === "usage" && <UsageTab usage={usage} locations={locations} />}
+      {tab === "benchmark" && <BenchmarkTab items={items} benchmarks={benchmarks} onChanged={refresh} flash={flash} />}
+      {tab === "purchase" && <PurchaseTab rows={purchase} />}
       {tab === "users" && <UsersTab users={users} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "vendors" && <VendorsTab vendors={vendors} onChanged={refresh} flash={flash} />}
       {tab === "settings" && <SettingsTab options={options} locations={locations} receivers={receivers} cfg={cfg} onChanged={refresh} flash={flash} />}
@@ -651,6 +660,112 @@ function WhDailyTab({ flash }: { flash: (m: string) => void }) {
               );
             })}</tbody>
           </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---- Benchmark (monthly needs) ---------------------------------------------
+function BenchmarkTab({ items, benchmarks, onChanged, flash }: {
+  items: ItemWH[]; benchmarks: Benchmark[]; onChanged: () => Promise<void>; flash: (m: string) => void;
+}) {
+  const bm = useMemo(() => new Map(benchmarks.map((b) => [b.item_id, b])), [benchmarks]);
+  const [q, setQ] = useState("");
+  const [onlySet, setOnlySet] = useState(true);
+  const [edits, setEdits] = useState<Record<string, { m?: string; r?: string }>>({});
+  const [busy, setBusy] = useState(false);
+  const rows = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    let list = items.filter((i) => (s ? (i.name + " " + i.sku + " " + (i.category ?? "")).toLowerCase().includes(s) : true));
+    if (onlySet && !s) list = list.filter((i) => bm.has(i.id));
+    return [...list].sort((a, b) => a.name.localeCompare(b.name));
+  }, [items, q, onlySet, bm]);
+  const mVal = (id: string) => edits[id]?.m ?? (bm.get(id) ? String(bm.get(id)!.monthly_qty) : "");
+  const rVal = (id: string) => edits[id]?.r ?? (bm.get(id)?.reorder_at != null ? String(bm.get(id)!.reorder_at) : "");
+  const setM = (id: string, v: string) => setEdits((s) => ({ ...s, [id]: { ...s[id], m: v } }));
+  const setR = (id: string, v: string) => setEdits((s) => ({ ...s, [id]: { ...s[id], r: v } }));
+  async function save() {
+    // send every row that has a monthly value typed or already had a benchmark
+    const lines = items.map((i) => {
+      const m = mVal(i.id), r = rVal(i.id);
+      if (m === "" && !bm.has(i.id)) return null;
+      return { item_id: i.id, monthly_qty: Number(m) || 0, reorder_at: r === "" ? null : Number(r) };
+    }).filter(Boolean) as { item_id: string; monthly_qty: number; reorder_at: number | null }[];
+    setBusy(true);
+    try { await benchmarkSave(lines); setEdits({}); flash("Benchmarks saved"); await onChanged(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
+  }
+  return (
+    <>
+      <div className="hint">Set the quantity each item needs per month. <b>Reorder at</b> is the low point (leave blank = half the monthly need); when warehouse stock drops to it, the item appears in the <b>Purchase order</b>.</div>
+      <div className="toolbar">
+        <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items…" /></div>
+        <label className="sub" style={{ display: "flex", alignItems: "center", gap: 6 }}><input type="checkbox" checked={onlySet} onChange={(e) => setOnlySet(e.target.checked)} /> Only items with a benchmark</label>
+        <div className="spacer" />
+        <button className="btn" disabled={busy} onClick={save}><Check size={15} /> Save benchmarks</button>
+      </div>
+      <div className="panel">
+        <div className="tablewrap" style={{ maxHeight: "70vh" }}>
+          <table>
+            <thead><tr><th>SKU</th><th>Item</th><th>Category</th><th className="num">In WH</th><th className="num">Monthly need</th><th className="num">Reorder at</th></tr></thead>
+            <tbody>{rows.map((i) => (
+              <tr key={i.id}>
+                <td className="mono sub">{i.sku}</td>
+                <td className="strong">{i.name}</td>
+                <td className="sub">{i.category ?? "—"}</td>
+                <td className="num sub">{num(i.wh_qty)}</td>
+                <td className="num"><input className="qtyinput" type="number" min="0" value={mVal(i.id)} onChange={(e) => setM(i.id, e.target.value)} placeholder="—" /></td>
+                <td className="num"><input className="qtyinput" type="number" min="0" value={rVal(i.id)} onChange={(e) => setR(i.id, e.target.value)} placeholder="half" /></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ---- Purchase order --------------------------------------------------------
+function PurchaseTab({ rows }: { rows: PurchaseRow[] }) {
+  const totalValue = rows.reduce((s, r) => s + r.suggested_order * r.unit_price, 0);
+  function exportCsv() {
+    const out: (string | number | null)[][] = [["SKU", "Item", "Category", "In WH", "Reorder at", "Monthly need", "Suggested order", "Est. cost"]];
+    rows.forEach((r) => out.push([r.sku, r.name, r.category, r.in_wh, r.reorder_at, r.monthly_qty, r.suggested_order, Math.round(r.suggested_order * r.unit_price)]));
+    csvDownload(`purchase-order-${new Date().toISOString().slice(0, 10)}.csv`, out);
+  }
+  return (
+    <div className="usage-report">
+      <div className="print-head"><h2>Hamsun Supply — Purchase Order</h2><div className="sub">{new Date().toLocaleDateString()} · items at or below reorder level</div></div>
+      <div className="hint no-print">Items whose warehouse stock has reached the reorder level. <b>Suggested order</b> tops each item back up to its monthly need.</div>
+      <div className="toolbar no-print">
+        <div className="spacer" />
+        <button className="btn sec" onClick={exportCsv}><Download size={14} /> CSV</button>
+        <button className="btn" onClick={() => window.print()}><Printer size={15} /> Print / PDF</button>
+      </div>
+      <div className="kpis" style={{ gridTemplateColumns: "repeat(2,1fr)", marginBottom: 14 }}>
+        <div className="kpi"><div className="lab">Items to order</div><div className="val">{rows.length}</div></div>
+        <div className="kpi"><div className="lab">Estimated cost</div><div className="val">{money(totalValue)}</div></div>
+      </div>
+      <div className="panel">
+        <div className="tablewrap">
+          {rows.length === 0 ? <div className="empty">Nothing needs ordering — all benchmarked items are above their reorder level. 🎉</div> : (
+            <table>
+              <thead><tr><th>SKU</th><th>Item</th><th>Category</th><th className="num">In WH</th><th className="num">Reorder at</th><th className="num">Monthly</th><th className="num">Order qty</th><th className="num">Est. cost</th></tr></thead>
+              <tbody>{rows.map((r) => (
+                <tr key={r.item_id}>
+                  <td className="mono sub">{r.sku}</td>
+                  <td className="strong">{r.name}</td>
+                  <td className="sub">{r.category ?? "—"}</td>
+                  <td className="num"><span className="stockcell low">{num(r.in_wh)}</span></td>
+                  <td className="num sub">{num(r.reorder_at)}</td>
+                  <td className="num sub">{num(r.monthly_qty)}</td>
+                  <td className="num strong">{num(r.suggested_order)}</td>
+                  <td className="num">{money(r.suggested_order * r.unit_price)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
         </div>
       </div>
     </div>
