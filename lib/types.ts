@@ -1,160 +1,118 @@
-export type ItemType = "fresh" | "store";
-export type StockStatus = "ok" | "low" | "out";
-export type DeliveryMode = "central" | "direct";
-export type RequestType = "department" | "branch_transfer";
-export type MovementType = "in" | "out" | "adjustment" | "transfer_in" | "transfer_out";
+export type Role = "admin" | "branch";
 
-export interface Property {
+export interface Profile {
   id: string;
+  full_name: string | null;
+  role: Role;
+  branch: string | null;
+}
+
+export interface Location {
   code: string;
   name: string;
-  is_hub: boolean;
-}
-
-export interface Department {
-  id: string;
-  property_id: string;
-  name: string;
+  is_warehouse: boolean;
   sort_order: number;
 }
 
-export interface Area {
+export interface Item {
   id: string;
-  property_id: string;
+  sku: string;
   name: string;
-  sort_order: number;
-}
-
-export interface Unit {
-  id: string;
-  name: string;
-  sort_order: number;
-}
-
-export interface Supplier {
-  id: string;
-  name: string;
-  contact: string | null;
-  email: string | null;
-  phone: string | null;
-  lead_time_days: number;
-  delivery_mode: DeliveryMode;
-}
-
-export interface ItemStock {
-  id: string;
-  property_id: string;
-  department_id: string | null;
-  department_ids: string[]; // all departments this item is tagged under
-  area_id: string | null;
-  supplier_id: string | null;
-  product_id: string | null;
-  name: string;
-  unit: string;
-  type: ItemType;
-  par_level: number;
-  reorder_point: number;
-  delivery_override: DeliveryMode | null;
-  unit_cost: number;
-  last_buy_price: number | null; // most recent priced receive (for discount tag)
+  company: string | null;
+  category: string | null;
+  packaging: string | null;
+  pack_size: string | null;
+  unit_price: number;
+  branch_reorder: number;
+  wh_buffer: number;
   created_at: string;
-  current_stock: number;
-  status: StockStatus;
-  used_7d: number;
-  buy_qty: number;
-  nearest_expiry: string | null;
 }
 
-export interface RequestRow {
-  id: string;
-  property_id: string;
+// supply.v_item_wh — every item with its warehouse qty (admin master)
+export interface ItemWH extends Item {
+  wh_qty: number;
+  wh_value: number;
+  low: boolean;
+}
+
+// supply.v_stock — on-hand per item+location with value + low flag
+export interface StockRow {
   item_id: string;
-  quantity: number;
-  department: string;
-  status: "pending" | "done" | "cancelled";
-  source: "slack" | "portal";
-  request_type: RequestType;
+  location: string;
+  qty: number;
+  sku: string;
+  name: string;
+  company: string | null;
+  category: string | null;
+  packaging: string | null;
+  pack_size: string | null;
+  unit_price: number;
+  value: number;
+  branch_reorder: number;
+  wh_buffer: number;
+  reorder_point: number;
+  low: boolean;
+}
+
+export type ReqStatus = "Pending" | "Accepted" | "Collected" | "Rejected";
+
+export interface ReqLine {
+  id: string;
+  requisition_id: string;
+  item_id: string;
+  qty: number;
+  collected: number;
+  items: { sku: string; name: string; packaging: string | null; pack_size: string | null } | null;
+}
+
+export interface Requisition {
+  id: string;
+  ref: string;
+  branch: string;
+  raised_by: string | null;
+  note: string | null;
+  status: ReqStatus;
   reject_reason: string | null;
-  seen_at: string | null;
-  created_at: string;
-  items: { name: string; unit: string } | null;
-  properties: { code: string; name: string } | null;
-}
-
-export interface PortalUser {
-  id: string;
-  full_name: string;
-  email: string;
-  role: string; // 'superadmin' | 'warehouse_keeper'
-  created_at: string;
-}
-
-export interface Note {
-  id: string;
-  author_id: string | null;
-  author_name: string | null;
-  note_date: string; // YYYY-MM-DD
-  body: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export type OrderStatus = "pending" | "accepted" | "rejected" | "collected";
-
-export interface ReqOrderItem {
-  id: string;
-  order_id: string;
-  item_id: string | null;
-  item_name: string;
-  unit: string | null;
-  quantity: number;                    // requested by the Slack/web user
-  issued_quantity: number | null;      // approved by the keeper (what leaves stock)
-}
-
-export interface ReqOrder {
-  id: string;
-  number: number;
-  property_id: string | null;
-  department_id: string | null;
-  department_name: string | null;
-  requester_name: string | null;
-  requester_slack_id: string | null;
-  source: "slack" | "web" | "portal";
-  status: OrderStatus;
-  is_return: boolean;                  // this order is a return (stock goes back)
-  parent_order_id: string | null;      // the collected order it returns against
-  reject_reason: string | null;
-  slack_channel: string | null;
-  slack_thread_ts: string | null;
-  seen_at: string | null;
   created_at: string;
   decided_at: string | null;
   collected_at: string | null;
-  req_order_items: ReqOrderItem[];
-  properties: { code: string; name: string } | null;
+  requisition_lines: ReqLine[];
 }
 
-export interface MovementRow {
+export type DispatchStatus = "Requested" | "In transit" | "Received";
+
+export interface DispatchLine {
   id: string;
+  dispatch_id: string;
   item_id: string;
-  type: MovementType;
-  quantity: number;
-  reason: string | null;
-  expiry_date: string | null;
-  transfer_id: string | null;
-  counterpart_property_id: string | null;
-  created_at: string;
-  items: { name: string; unit: string } | null;
+  qty: number;
+  items: { sku: string; name: string; packaging: string | null } | null;
 }
 
-// A single "buy" — an 'in' (received) stock movement, used by the Cost view to
-// tally how much was spent buying each item over a date range.
-export interface BuyRow {
+export interface Dispatch {
   id: string;
-  item_id: string;
-  quantity: number;
-  unit_price: number | null; // price paid per unit this receive (may be a discount)
-  price_kind: string | null; // 'discount' | 'new_cost' | null
+  ref: string;
+  dn: string | null;
+  to_branch: string;
+  note: string | null;
+  status: DispatchStatus;
   created_at: string;
-  items: { name: string; unit: string; department_id: string | null; unit_cost: number } | null;
+  dispatched_at: string | null;
+  received_at: string | null;
+  dispatch_lines: DispatchLine[];
+}
+
+export interface ReportRow {
+  id: string;
+  ts: string;
+  type: string; // Receipt | Price update
+  item_id: string;
+  qty: number | null;
+  unit_price: number | null;
+  total: number | null;
+  prev_price: number | null;
+  ref: string | null;
+  supplier: string | null;
+  by_user: string | null;
+  items: { sku: string; name: string } | null;
 }
