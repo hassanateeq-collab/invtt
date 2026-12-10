@@ -60,10 +60,11 @@ function OrderTab({ branches, items, cfg, inv, onChanged, flash }: {
   useEffect(() => { if (!branch && branches[0]) setBranch(branches[0].code); }, [branches, branch]);
   const tz = cfg.timezone || "Asia/Karachi";
   const today = localToday(tz);
+  const needInv = cfg.require_inventory === "true";
   const submitted = inv.some((i) => i.branch === branch && i.for_date === today);
   const orderWindow = windowOpen(cfg, "req");
-  const canOrder = submitted && orderWindow;
-  const reason = !submitted ? `${branch} hasn't submitted today's inventory yet — ordering is blocked until they do.`
+  const canOrder = (!needInv || submitted) && orderWindow;
+  const reason = (needInv && !submitted) ? `${branch} hasn't submitted today's inventory yet — ordering is blocked until they do.`
     : !orderWindow ? `Ordering opens ${cfg.req_open ?? "11:00"}–${cfg.req_close ?? "12:00"} (${tz}).` : "";
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();

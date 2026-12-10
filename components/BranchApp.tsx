@@ -49,17 +49,18 @@ export function BranchApp({ profile }: { profile: Profile }) {
     });
     return m;
   }, [dispatches, today]);
+  const needInv = cfg.require_inventory === "true";
   const submittedToday = inv.some((i) => i.branch === branch && i.for_date === today);
   const orderWindow = windowOpen(cfg, "req");
-  const canOrder = submittedToday && orderWindow;
-  const orderReason = !submittedToday
+  const canOrder = (!needInv || submittedToday) && orderWindow;
+  const orderReason = (needInv && !submittedToday)
     ? "Submit today's inventory first, then you can place a requisition."
     : !orderWindow
       ? `Ordering opens ${cfg.req_open ?? "11:00"}–${cfg.req_close ?? "12:00"} (${tz}).`
       : "";
   const groups: NavGroup[] = [
     { group: branch + " branch", items: [
-      { key: "inventory", label: "Daily inventory", icon: <ClipboardCheck size={18} />, count: submittedToday ? 0 : 1, warn: true },
+      { key: "inventory", label: "Daily inventory", icon: <ClipboardCheck size={18} />, count: (needInv && !submittedToday) ? 1 : 0, warn: true },
       { key: "stock", label: "My stock", icon: <Package size={18} /> },
       { key: "requisitions", label: "Requisitions", icon: <ClipboardList size={18} />, count: openReqs },
       { key: "incoming", label: "Incoming", icon: <Inbox size={18} />, count: incoming, warn: true },
