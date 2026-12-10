@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
-  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload,
+  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus,
 } from "lucide-react";
 import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow } from "@/lib/types";
 import {
@@ -13,9 +13,9 @@ import {
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
-type Tab = "dashboard" | "warehouse" | "reports" | "requisitions" | "branches" | "dispatches" | "users";
+type Tab = "dashboard" | "warehouse" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "users";
 const TITLES: Record<Tab, string> = {
-  dashboard: "Dashboard", warehouse: "Warehouse stock", reports: "Reports",
+  dashboard: "Dashboard", warehouse: "Warehouse stock", receive: "Receive stock", reports: "Reports",
   requisitions: "Requisitions", branches: "Branch stock", dispatches: "Dispatches", users: "Users",
 };
 
@@ -45,6 +45,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
     { group: "Overview", items: [{ key: "dashboard", label: "Dashboard", icon: <LayoutDashboard size={18} /> }] },
     { group: "Warehouse", items: [
       { key: "warehouse", label: "Warehouse stock", icon: <Warehouse size={18} /> },
+      { key: "receive", label: "Receive", icon: <PackagePlus size={18} /> },
       { key: "reports", label: "Reports", icon: <FileText size={18} /> },
     ] },
     { group: "Branches", items: [
@@ -62,6 +63,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       topRight={<div className="spacer-top wh-pill"><span className="d" /> Main Warehouse</div>}>
       {tab === "dashboard" && <Dashboard items={items} reqs={reqs} dispatches={dispatches} />}
       {tab === "warehouse" && <WarehouseTab items={items} onChanged={refresh} flash={flash} />}
+      {tab === "receive" && <ReceiveTab items={items} reports={reports} onChanged={refresh} flash={flash} />}
       {tab === "reports" && <ReportsTab reports={reports} />}
       {tab === "requisitions" && <RequisitionsTab reqs={reqs} onChanged={refresh} flash={flash} />}
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
@@ -124,7 +126,6 @@ function WarehouseTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged:
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState<ItemWH | null>(null);
   const [addNew, setAddNew] = useState(false);
-  const [rec, setRec] = useState<ItemWH | null>(null);
   const [adj, setAdj] = useState<ItemWH | null>(null);
   const [importing, setImporting] = useState(false);
   const rows = useMemo(() => {
@@ -169,7 +170,6 @@ function WarehouseTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged:
                     <td className="num">{money(i.wh_value)}</td>
                     <td>{i.low ? <Badge tone="red">Low</Badge> : <Badge tone="green">OK</Badge>}</td>
                     <td className="act">
-                      <button className="btn sm" onClick={() => setRec(i)}>Receive</button>{" "}
                       <button className="btn sm sec" onClick={() => setAdj(i)}>Adjust</button>{" "}
                       <button className="btn sm sec" onClick={() => setEdit(i)}><Pencil size={13} /></button>{" "}
                       <button className="btn sm danger" onClick={() => del(i)}><Trash2 size={13} /></button>
@@ -181,7 +181,6 @@ function WarehouseTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged:
         </div>
       </div>
       {(addNew || edit) && <ItemModal item={edit} onClose={() => { setAddNew(false); setEdit(null); }} onSaved={async (m) => { setAddNew(false); setEdit(null); flash(m); await onChanged(); }} />}
-      {rec && <ReceiveModal item={rec} onClose={() => setRec(null)} onSaved={async (m) => { setRec(null); flash(m); await onChanged(); }} />}
       {adj && <AdjustModal item={adj} onClose={() => setAdj(null)} onSaved={async (m) => { setAdj(null); flash(m); await onChanged(); }} />}
       {importing && <ImportModal onClose={() => setImporting(false)} onSaved={async (m) => { setImporting(false); flash(m); await onChanged(); }} />}
     </>
@@ -304,18 +303,91 @@ function ItemModal({ item, onClose, onSaved }: { item: ItemWH | null; onClose: (
   );
 }
 
-function ReceiveModal({ item, onClose, onSaved }: { item: ItemWH; onClose: () => void; onSaved: (m: string) => void }) {
-  const [qty, setQty] = useState(""); const [price, setPrice] = useState(String(item.unit_price || "")); const [supplier, setSupplier] = useState(""); const [busy, setBusy] = useState(false);
-  async function save() { setBusy(true); try { const ref = await receive(item.id, Number(qty) || 0, price === "" ? null : Number(price), supplier.trim() || null); onSaved(`Received into WH — ${ref}`); } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); } }
+// ---- Receive (goods-in) ----------------------------------------------------
+function ReceiveTab({ items, reports, onChanged, flash }: {
+  items: ItemWH[]; reports: ReportRow[]; onChanged: () => Promise<void>; flash: (m: string) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [selId, setSelId] = useState<string | null>(null);
+  const [qty, setQty] = useState("");
+  const [price, setPrice] = useState("");
+  const [supplier, setSupplier] = useState("");
+  const [busy, setBusy] = useState(false);
+  const sel = items.find((i) => i.id === selId) ?? null;
+  const rows = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    const list = s ? items.filter((i) => (i.name + " " + i.sku + " " + (i.company ?? "")).toLowerCase().includes(s)) : items;
+    return list.slice(0, 60);
+  }, [items, q]);
+  function choose(i: ItemWH) { setSelId(i.id); setQty(""); setPrice(String(i.unit_price || "")); setSupplier(""); }
+  async function add() {
+    if (!sel) return;
+    setBusy(true);
+    try {
+      const ref = await receive(sel.id, Number(qty) || 0, price === "" ? null : Number(price), supplier.trim() || null);
+      flash(`Received into warehouse — ${ref}`);
+      setSelId(null); setQty(""); setPrice(""); setSupplier("");
+      await onChanged();
+    } catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
+  }
+  const recent = reports.filter((r) => r.type === "Receipt").slice(0, 12);
+  const priceChanged = sel && price !== "" && Number(price) !== sel.unit_price;
   return (
-    <Modal title={`Receive — ${item.name}`} onClose={onClose}
-      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy || !(Number(qty) > 0)} onClick={save}>Receive</button></>}>
-      <div className="sub">{item.sku} · {num(item.wh_qty)} in WH · last price {money(item.unit_price)}</div>
-      <div className="field"><label>Quantity received</label><input autoFocus type="number" value={qty} onChange={(e) => setQty(e.target.value)} /></div>
-      <div className="field"><label>Invoice price (per pack)</label><input type="number" value={price} onChange={(e) => setPrice(e.target.value)} /></div>
-      <div className="field"><label>Supplier (optional)</label><input value={supplier} onChange={(e) => setSupplier(e.target.value)} /></div>
-      {price !== "" && Number(price) !== item.unit_price && <div className="ferr" style={{ color: "var(--amber)" }}>Price change — rate updates to {money(Number(price))} and logs to Reports.</div>}
-    </Modal>
+    <>
+      <div className="hint">Record stock arriving into the Main Warehouse. Pick an item, enter the quantity and invoice price, and <b>Add</b> — it is logged in Reports with the date, quantity, price and your name.</div>
+      <div className="grid2">
+        <div className="panel">
+          <div className="ph"><h3>1 · Choose item</h3></div>
+          <div style={{ padding: "12px 14px" }}>
+            <div className="search" style={{ width: "100%" }}><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items…" /></div>
+          </div>
+          <div className="tablewrap" style={{ maxHeight: 360 }}>
+            {rows.length === 0 ? <div className="empty">No items.</div> : rows.map((i) => (
+              <button key={i.id} onClick={() => choose(i)}
+                className="dnrow" style={{ width: "100%", textAlign: "left", background: i.id === selId ? "var(--brand-soft)" : "none", border: "none", borderBottom: "1px dashed var(--line2)", padding: "9px 14px", cursor: "pointer", fontFamily: "inherit" }}>
+                <span>{i.name}<div className="sub">{i.sku}{i.company ? ` · ${i.company}` : ""}</div></span>
+                <b style={{ color: "var(--mut)" }}>{num(i.wh_qty)} in WH</b>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="panel">
+          <div className="ph"><h3>2 · Receipt details</h3></div>
+          <div style={{ padding: 18 }}>
+            {!sel ? <div className="empty">Pick an item on the left to receive it into the warehouse.</div> : (
+              <>
+                <div className="sub" style={{ marginBottom: 14 }}><b style={{ color: "var(--ink)" }}>{sel.name}</b> · {sel.sku} · {num(sel.wh_qty)} in WH · last price {money(sel.unit_price)}</div>
+                <div className="field"><label>Quantity received</label><input autoFocus type="number" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="0" /></div>
+                <div className="field"><label>Invoice price (per pack)</label><input type="number" value={price} onChange={(e) => setPrice(e.target.value)} /></div>
+                <div className="field"><label>Supplier (optional)</label><input value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="e.g. Metro, Joria Bazar" /></div>
+                {priceChanged && <div className="ferr" style={{ color: "var(--amber)" }}>Price change — the item rate updates to {money(Number(price))} and is logged in Reports.</div>}
+                <button className="btn" style={{ marginTop: 6 }} disabled={busy || !(Number(qty) > 0)} onClick={add}><PackagePlus size={15} /> Add to warehouse</button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="panel" style={{ marginTop: 14 }}>
+        <div className="ph"><h3>Recent receipts</h3><span className="sub2">Latest goods-in records</span></div>
+        <div className="tablewrap">
+          {recent.length === 0 ? <div className="empty">No receipts recorded yet.</div> : (
+            <table>
+              <thead><tr><th>Date</th><th>Item</th><th className="num">Qty × price</th><th className="num">Total</th><th>Ref</th><th>By</th></tr></thead>
+              <tbody>{recent.map((r) => (
+                <tr key={r.id}>
+                  <td className="sub">{fmtDate(r.ts)}</td>
+                  <td className="strong">{r.items?.name}</td>
+                  <td className="num">{num(r.qty)} × {money(r.unit_price)}</td>
+                  <td className="num">{money(r.total)}</td>
+                  <td className="sub">{r.ref ?? ""}{r.supplier ? ` · ${r.supplier}` : ""}</td>
+                  <td className="sub">{r.by_user ?? "—"}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -477,7 +549,7 @@ function ReportsTab({ reports }: { reports: ReportRow[] }) {
         <div className="tablewrap">
           {reports.length === 0 ? <div className="empty">No receipts or price changes yet.</div> : (
             <table>
-              <thead><tr><th>Date</th><th>Item</th><th>Type</th><th className="num">Detail</th><th>Ref</th></tr></thead>
+              <thead><tr><th>Date</th><th>Item</th><th>Type</th><th className="num">Detail</th><th>Ref</th><th>By</th></tr></thead>
               <tbody>{reports.map((r) => (
                 <tr key={r.id}>
                   <td className="sub">{fmtDate(r.ts)}</td>
@@ -485,6 +557,7 @@ function ReportsTab({ reports }: { reports: ReportRow[] }) {
                   <td>{r.type === "Receipt" ? <Badge tone="green">Receipt</Badge> : <Badge tone="amber">Price</Badge>}</td>
                   <td className="num">{r.type === "Receipt" ? `${num(r.qty)} × ${money(r.unit_price)} = ${money(r.total)}` : `${money(r.prev_price)} → ${money(r.unit_price)}`}</td>
                   <td className="sub">{r.ref ?? ""} {r.supplier ? `· ${r.supplier}` : ""}</td>
+                  <td className="sub">{r.by_user ?? "—"}</td>
                 </tr>
               ))}</tbody>
             </table>
