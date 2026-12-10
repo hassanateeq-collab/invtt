@@ -5,6 +5,7 @@ export interface Profile {
   full_name: string | null;
   role: Role;
   branch: string | null;
+  email: string | null;
 }
 
 export interface UserRow {

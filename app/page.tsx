@@ -6,7 +6,6 @@ import type { Profile } from "@/lib/types";
 import { Login } from "@/components/Login";
 import { AdminApp } from "@/components/AdminApp";
 import { BranchApp } from "@/components/BranchApp";
-import { btnGhost } from "@/lib/ui";
 
 export default function Page() {
   const [ready, setReady] = useState(false);
@@ -31,15 +30,17 @@ export default function Page() {
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  if (!ready) return <div className="flex min-h-screen items-center justify-center text-sm text-stone-400">Loading…</div>;
+  if (!ready) return <div className="login"><div className="sub">Loading…</div></div>;
   if (!signedIn) return <Login />;
 
   if (err || !profile) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 p-4 text-center">
-        <p className="text-sm text-stone-600">{err ?? "Your account has no supply-portal access yet."}</p>
-        <p className="text-xs text-stone-400">Ask an admin to add your profile, or sign in with a supply account.</p>
-        <button onClick={() => signOut()} className={btnGhost}>Sign out</button>
+      <div className="login">
+        <div className="card" style={{ textAlign: "center" }}>
+          <p className="strong" style={{ marginBottom: 6 }}>{err ?? "No supply-portal access yet."}</p>
+          <p className="sub" style={{ marginBottom: 16 }}>Ask an admin to add your profile, or sign in with a supply account.</p>
+          <button className="btn sec" onClick={() => signOut()}>Sign out</button>
+        </div>
       </div>
     );
   }
