@@ -36,6 +36,16 @@ export interface Receiver {
   name: string;
 }
 
+export interface BranchInventory {
+  id: string;
+  branch: string;
+  for_date: string;
+  submitted_by: string | null;
+  note: string | null;
+  submitted_at: string;
+  branch_inventory_lines: { qty: number; items: { sku: string; name: string } | null }[];
+}
+
 export interface UsageRow {
   dispatch_id: string;
   dn: string | null;

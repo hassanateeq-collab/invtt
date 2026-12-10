@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -146,4 +146,23 @@ export async function fetchDispatchUsage(): Promise<UsageRow[]> {
     .order("ts", { ascending: false }).limit(5000);
   if (error) throw new Error(error.message);
   return (data ?? []) as UsageRow[];
+}
+
+// ---- Scheduling config + daily branch inventory ----------------------------
+export async function fetchConfig(): Promise<Record<string, string>> {
+  const { data, error } = await supabase.from("config").select("*");
+  if (error) throw new Error(error.message);
+  const m: Record<string, string> = {};
+  (data ?? []).forEach((r) => { const row = r as { key: string; value: string }; m[row.key] = row.value; });
+  return m;
+}
+export const configSet = (key: string, value: string) => rpc<void>("config_set", { p_key: key, p_value: value });
+export const branchInventorySubmit = (lines: { item_id: string; qty: number }[], note: string | null = null) =>
+  rpc<string>("branch_inventory_submit", { p_lines: lines, p_note: note });
+export async function fetchBranchInventory(): Promise<BranchInventory[]> {
+  const { data, error } = await supabase.from("branch_inventory")
+    .select("*, branch_inventory_lines(qty, items(sku,name))")
+    .order("for_date", { ascending: false }).order("branch").limit(300);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as BranchInventory[];
 }

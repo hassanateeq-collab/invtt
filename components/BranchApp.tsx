@@ -1,32 +1,35 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback } from "react";
-import { Package, ClipboardList, Inbox, Search, Send, Check } from "lucide-react";
-import type { Profile, StockRow, Requisition, Dispatch, Item } from "@/lib/types";
+import { Package, ClipboardList, Inbox, Search, Send, Check, ClipboardCheck } from "lucide-react";
+import type { Profile, StockRow, Requisition, Dispatch, Item, BranchInventory } from "@/lib/types";
 import {
   fetchStock, fetchItems, fetchRequisitions, fetchDispatches, issue, branchCount,
   requisitionCreate, requisitionCollect, dispatchReceive, signOut,
+  fetchConfig, fetchBranchInventory, branchInventorySubmit,
 } from "@/lib/api";
-import { num, fmtDate, Modal, Badge, Toast } from "@/lib/ui";
+import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
-type Tab = "stock" | "requisitions" | "incoming";
-const TITLES: Record<Tab, string> = { stock: "My stock", requisitions: "My requisitions", incoming: "Incoming" };
+type Tab = "inventory" | "stock" | "requisitions" | "incoming";
+const TITLES: Record<Tab, string> = { inventory: "Daily inventory", stock: "My stock", requisitions: "My requisitions", incoming: "Incoming" };
 const statusTone = (s: string) => s === "Pending" ? "amber" : s === "Accepted" ? "indigo" : s === "Collected" ? "green" : "red";
 const dispTone = (s: string) => s === "In transit" ? "indigo" : s === "Received" ? "green" : "amber";
 
 export function BranchApp({ profile }: { profile: Profile }) {
   const branch = profile.branch!;
-  const [tab, setTab] = useState<Tab>("stock");
+  const [tab, setTab] = useState<Tab>("inventory");
   const [stock, setStock] = useState<StockRow[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [reqs, setReqs] = useState<Requisition[]>([]);
   const [dispatches, setDispatches] = useState<Dispatch[]>([]);
+  const [cfg, setCfg] = useState<Record<string, string>>({});
+  const [inv, setInv] = useState<BranchInventory[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [s, it, r, d] = await Promise.all([fetchStock(branch), fetchItems(), fetchRequisitions(), fetchDispatches()]);
-    setStock(s); setItems(it); setReqs(r); setDispatches(d);
+    const [s, it, r, d, c, bi] = await Promise.all([fetchStock(branch), fetchItems(), fetchRequisitions(), fetchDispatches(), fetchConfig(), fetchBranchInventory()]);
+    setStock(s); setItems(it); setReqs(r); setDispatches(d); setCfg(c); setInv(bi);
   }, [branch]);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -36,8 +39,19 @@ export function BranchApp({ profile }: { profile: Profile }) {
 
   const incoming = dispatches.filter((d) => d.status === "In transit").length;
   const openReqs = reqs.filter((r) => r.status === "Pending" || r.status === "Accepted").length;
+  const tz = cfg.timezone || "Asia/Karachi";
+  const today = localToday(tz);
+  const submittedToday = inv.some((i) => i.branch === branch && i.for_date === today);
+  const orderWindow = windowOpen(cfg, "req");
+  const canOrder = submittedToday && orderWindow;
+  const orderReason = !submittedToday
+    ? "Submit today's inventory first, then you can place a requisition."
+    : !orderWindow
+      ? `Ordering opens ${cfg.req_open ?? "11:00"}–${cfg.req_close ?? "12:00"} (${tz}).`
+      : "";
   const groups: NavGroup[] = [
     { group: branch + " branch", items: [
+      { key: "inventory", label: "Daily inventory", icon: <ClipboardCheck size={18} />, count: submittedToday ? 0 : 1, warn: true },
       { key: "stock", label: "My stock", icon: <Package size={18} /> },
       { key: "requisitions", label: "Requisitions", icon: <ClipboardList size={18} />, count: openReqs },
       { key: "incoming", label: "Incoming", icon: <Inbox size={18} />, count: incoming, warn: true },
@@ -48,7 +62,8 @@ export function BranchApp({ profile }: { profile: Profile }) {
     <Shell brandSub={`${branch} branch`} groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? branch} whoSub={profile.email ?? `${branch} manager`} onSignOut={() => signOut()}
       title={TITLES[tab]} topRight={<div className="spacer-top wh-pill"><span className="d" /> {branch}</div>}>
-      {tab === "stock" && <MyStock stock={stock} items={items} onChanged={refresh} flash={flash} />}
+      {tab === "inventory" && <DailyInventory stock={stock} inv={inv} branch={branch} today={today} onChanged={refresh} flash={flash} onGoOrder={() => setTab("stock")} canOrder={canOrder} orderReason={orderReason} />}
+      {tab === "stock" && <MyStock stock={stock} items={items} canOrder={canOrder} orderReason={orderReason} onChanged={refresh} flash={flash} />}
       {tab === "requisitions" && <MyRequisitions reqs={reqs} onChanged={refresh} flash={flash} />}
       {tab === "incoming" && <Incoming dispatches={dispatches} onChanged={refresh} flash={flash} />}
       <Toast msg={toast} />
@@ -56,14 +71,63 @@ export function BranchApp({ profile }: { profile: Profile }) {
   );
 }
 
-function MyStock({ stock, items, onChanged, flash }: { stock: StockRow[]; items: Item[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+function DailyInventory({ stock, inv, branch, today, onChanged, flash, onGoOrder, canOrder, orderReason }: {
+  stock: StockRow[]; inv: BranchInventory[]; branch: string; today: string;
+  onChanged: () => Promise<void>; flash: (m: string) => void; onGoOrder: () => void; canOrder: boolean; orderReason: string;
+}) {
+  const todays = inv.find((i) => i.branch === branch && i.for_date === today);
+  const rows = useMemo(() => [...stock].sort((a, b) => a.name.localeCompare(b.name)), [stock]);
+  const [counts, setCounts] = useState<Record<string, string>>(() => Object.fromEntries(stock.map((s) => [s.item_id, String(s.qty)])));
+  const [busy, setBusy] = useState(false);
+  const set = (id: string, v: string) => setCounts((s) => ({ ...s, [id]: v }));
+  async function submit() {
+    const lines = rows.map((r) => ({ item_id: r.item_id, qty: Number(counts[r.item_id] ?? 0) || 0 }));
+    setBusy(true);
+    try { const d = await branchInventorySubmit(lines, null); flash(`Inventory submitted for ${d}`); await onChanged(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
+  }
+  return (
+    <>
+      <div className="hint">Count what you currently have in the branch and submit it. This is required before you can place today&apos;s requisition — Head office (Preha &amp; Altamash) can see it.</div>
+      {todays && <div className="panel" style={{ marginBottom: 14 }}><div className="ph"><h3>Submitted for {today}</h3><Badge tone="green">Done · {todays.submitted_by ?? ""}</Badge></div>
+        <div style={{ padding: "12px 18px" }}>
+          <div className="sub" style={{ marginBottom: 8 }}>You can re-submit to correct it. {canOrder ? "You can now place a requisition." : orderReason}</div>
+          {canOrder && <button className="btn" onClick={onGoOrder}><Send size={15} /> Go to Request stock</button>}
+        </div></div>}
+      <div className="panel">
+        <div className="ph"><h3>Branch stock count</h3><span className="sub2">{rows.length} items</span></div>
+        <div className="tablewrap" style={{ maxHeight: "60vh" }}>
+          {rows.length === 0 ? <div className="empty">No stock on record yet — you can still submit an empty inventory to unlock ordering.</div> : (
+            <table>
+              <thead><tr><th>Item</th><th className="num">System</th><th className="num">Counted</th></tr></thead>
+              <tbody>{rows.map((r) => (
+                <tr key={r.item_id}>
+                  <td className="strong">{r.name}<div className="sub">{r.sku}</div></td>
+                  <td className="num sub">{num(r.qty)}</td>
+                  <td className="num"><input className="qtyinput" type="number" min="0" value={counts[r.item_id] ?? ""} onChange={(e) => set(r.item_id, e.target.value)} /></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      </div>
+      <div className="toolbar" style={{ marginTop: 14 }}>
+        <div className="spacer" />
+        <button className="btn" disabled={busy} onClick={submit}><ClipboardCheck size={15} /> {todays ? "Re-submit inventory" : "Submit inventory"}</button>
+      </div>
+    </>
+  );
+}
+
+function MyStock({ stock, items, canOrder, orderReason, onChanged, flash }: { stock: StockRow[]; items: Item[]; canOrder: boolean; orderReason: string; onChanged: () => Promise<void>; flash: (m: string) => void }) {
   const [q, setQ] = useState(""); const [issuing, setIssuing] = useState<StockRow | null>(null); const [counting, setCounting] = useState<StockRow | null>(null); const [request, setRequest] = useState(false);
   const rows = useMemo(() => { const s = q.trim().toLowerCase(); return (s ? stock.filter((i) => i.name.toLowerCase().includes(s)) : stock).sort((a, b) => a.name.localeCompare(b.name)); }, [stock, q]);
   return (
     <>
+      {!canOrder && orderReason && <div className="hint" style={{ borderLeftColor: "var(--amber)" }}>⏳ {orderReason}</div>}
       <div className="toolbar">
         <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search my stock…" /></div>
-        <div className="spacer" /><button className="btn" onClick={() => setRequest(true)}><Send size={15} /> Request stock</button>
+        <div className="spacer" /><button className="btn" disabled={!canOrder} title={canOrder ? "" : orderReason} onClick={() => setRequest(true)}><Send size={15} /> Request stock</button>
       </div>
       <div className="panel">
         <div className="tablewrap">

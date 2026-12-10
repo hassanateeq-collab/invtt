@@ -13,6 +13,24 @@ export function fmtDate(iso: string | null | undefined) {
     d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
+// Local date (YYYY-MM-DD) and HH:MM in the configured timezone
+export function localToday(tz: string) {
+  try { return new Date().toLocaleDateString("en-CA", { timeZone: tz }); } catch { return new Date().toISOString().slice(0, 10); }
+}
+export function localHM(tz: string) {
+  try { return new Date().toLocaleTimeString("en-GB", { timeZone: tz, hour12: false }).slice(0, 5); }
+  catch { return new Date().toTimeString().slice(0, 5); }
+}
+// kind: 'req' | 'dispatch'
+export function windowOpen(cfg: Record<string, string>, kind: "req" | "dispatch") {
+  if (cfg.enforce_windows !== "true") return true;
+  const tz = cfg.timezone || "Asia/Karachi";
+  const hm = localHM(tz);
+  const open = kind === "req" ? cfg.req_open : cfg.dispatch_open;
+  const close = kind === "req" ? cfg.req_close : cfg.dispatch_close;
+  return !!open && !!close && hm >= open && hm < close;
+}
+
 export function Modal({ title, onClose, children, footer, wide }: {
   title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean;
 }) {

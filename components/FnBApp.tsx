@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { Send, ClipboardList, Search } from "lucide-react";
-import type { Profile, Location, Item, Requisition } from "@/lib/types";
-import { fetchLocations, fetchItems, fetchRequisitions, requisitionCreate, signOut } from "@/lib/api";
-import { num, fmtDate, Modal, Badge, Toast } from "@/lib/ui";
+import type { Profile, Location, Item, Requisition, BranchInventory } from "@/lib/types";
+import { fetchLocations, fetchItems, fetchRequisitions, requisitionCreate, signOut, fetchConfig, fetchBranchInventory } from "@/lib/api";
+import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "order" | "requisitions";
@@ -15,12 +15,14 @@ export function FnBApp({ profile }: { profile: Profile }) {
   const [locations, setLocations] = useState<Location[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [reqs, setReqs] = useState<Requisition[]>([]);
+  const [cfg, setCfg] = useState<Record<string, string>>({});
+  const [inv, setInv] = useState<BranchInventory[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, it, r] = await Promise.all([fetchLocations(), fetchItems(), fetchRequisitions()]);
-    setLocations(l); setItems(it); setReqs(r);
+    const [l, it, r, c, bi] = await Promise.all([fetchLocations(), fetchItems(), fetchRequisitions(), fetchConfig(), fetchBranchInventory()]);
+    setLocations(l); setItems(it); setReqs(r); setCfg(c); setInv(bi);
   }, []);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -41,21 +43,28 @@ export function FnBApp({ profile }: { profile: Profile }) {
     <Shell brandSub="FnB · All branches" groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? "FnB"} whoSub={profile.email ?? "FnB manager"} onSignOut={() => signOut()}
       title={TITLES[tab]} topRight={<div className="spacer-top wh-pill"><span className="d" /> FnB · all branches</div>}>
-      {tab === "order" && <OrderTab branches={branches} items={items} onChanged={refresh} flash={flash} />}
+      {tab === "order" && <OrderTab branches={branches} items={items} cfg={cfg} inv={inv} onChanged={refresh} flash={flash} />}
       {tab === "requisitions" && <ReqList reqs={reqs} />}
       <Toast msg={toast} />
     </Shell>
   );
 }
 
-function OrderTab({ branches, items, onChanged, flash }: {
-  branches: Location[]; items: Item[]; onChanged: () => Promise<void>; flash: (m: string) => void;
+function OrderTab({ branches, items, cfg, inv, onChanged, flash }: {
+  branches: Location[]; items: Item[]; cfg: Record<string, string>; inv: BranchInventory[]; onChanged: () => Promise<void>; flash: (m: string) => void;
 }) {
   const [branch, setBranch] = useState("");
   const [q, setQ] = useState("");
   const [qtys, setQtys] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (!branch && branches[0]) setBranch(branches[0].code); }, [branches, branch]);
+  const tz = cfg.timezone || "Asia/Karachi";
+  const today = localToday(tz);
+  const submitted = inv.some((i) => i.branch === branch && i.for_date === today);
+  const orderWindow = windowOpen(cfg, "req");
+  const canOrder = submitted && orderWindow;
+  const reason = !submitted ? `${branch} hasn't submitted today's inventory yet — ordering is blocked until they do.`
+    : !orderWindow ? `Ordering opens ${cfg.req_open ?? "11:00"}–${cfg.req_close ?? "12:00"} (${tz}).` : "";
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
     return (s ? items.filter((i) => (i.name + " " + (i.category ?? "")).toLowerCase().includes(s)) : items).slice(0, 120);
@@ -63,7 +72,7 @@ function OrderTab({ branches, items, onChanged, flash }: {
   const picked = Object.values(qtys).filter((v) => Number(v) > 0).length;
   async function send() {
     const lines = Object.entries(qtys).map(([item_id, v]) => ({ item_id, qty: Number(v) || 0 })).filter((l) => l.qty > 0);
-    if (!lines.length || !branch) return;
+    if (!lines.length || !branch || !canOrder) return;
     setBusy(true);
     try {
       const ref = await requisitionCreate(lines, null, branch);
@@ -75,6 +84,7 @@ function OrderTab({ branches, items, onChanged, flash }: {
   return (
     <>
       <div className="hint">Raise a requisition to the warehouse on behalf of any branch. Pick the branch, set quantities, and send.</div>
+      {!canOrder && reason && <div className="hint" style={{ borderLeftColor: "var(--amber)" }}>⏳ {reason}</div>}
       <div className="toolbar">
         <div className="field" style={{ marginBottom: 0 }}>
           <select value={branch} onChange={(e) => setBranch(e.target.value)} style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid var(--line)", fontWeight: 600 }}>
@@ -83,7 +93,7 @@ function OrderTab({ branches, items, onChanged, flash }: {
         </div>
         <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find items…" /></div>
         <div className="spacer" />
-        <button className="btn" disabled={busy || !picked} onClick={send}><Send size={15} /> Send requisition{picked ? ` (${picked})` : ""}</button>
+        <button className="btn" disabled={busy || !picked || !canOrder} title={canOrder ? "" : reason} onClick={send}><Send size={15} /> Send requisition{picked ? ` (${picked})` : ""}</button>
       </div>
       <div className="panel">
         <div className="tablewrap" style={{ maxHeight: "68vh" }}>

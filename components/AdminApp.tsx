@@ -2,22 +2,22 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
-  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer,
+  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, ClipboardCheck, Clock,
 } from "lucide-react";
-import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow } from "@/lib/types";
+import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, BranchInventory } from "@/lib/types";
 import {
-  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage,
+  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, fetchBranchInventory, configSet,
   itemUpsert, itemDelete, itemsImport, receive, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
-type Tab = "dashboard" | "warehouse" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "users" | "vendors" | "settings";
+type Tab = "dashboard" | "warehouse" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "inventory" | "users" | "vendors" | "settings";
 const TITLES: Record<Tab, string> = {
   dashboard: "Dashboard", warehouse: "Warehouse stock", receive: "Receive stock", reports: "Reports",
-  requisitions: "Requisitions", branches: "Branch stock", dispatches: "Dispatches", usage: "Branch usage report", users: "Users",
-  vendors: "Vendors", settings: "Settings · Categories & Packaging",
+  requisitions: "Requisitions", branches: "Branch stock", dispatches: "Dispatches", usage: "Branch usage report",
+  inventory: "Branch daily inventory", users: "Users", vendors: "Vendors", settings: "Settings · Categories & Packaging",
 };
 
 export function AdminApp({ profile }: { profile: Profile }) {
@@ -33,14 +33,16 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [receivers, setReceivers] = useState<Receiver[]>([]);
   const [usage, setUsage] = useState<UsageRow[]>([]);
+  const [branchInv, setBranchInv] = useState<BranchInventory[]>([]);
+  const [cfg, setCfg] = useState<Record<string, string>>({});
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, i, s, r, d, rp, u, o, v, rc, ug] = await Promise.all([
-      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(),
+    const [l, i, s, r, d, rp, u, o, v, rc, ug, bi, c] = await Promise.all([
+      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchBranchInventory(), fetchConfig(),
     ]);
-    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug);
+    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug); setBranchInv(bi); setCfg(c);
   }, []);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -61,6 +63,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       { key: "requisitions", label: "Requisitions", icon: <ClipboardList size={18} />, count: pending, warn: true },
       { key: "branches", label: "Branch stock", icon: <Building2 size={18} /> },
       { key: "dispatches", label: "Dispatches", icon: <Truck size={18} />, count: requested },
+      { key: "inventory", label: "Branch inventory", icon: <ClipboardCheck size={18} /> },
       { key: "usage", label: "Usage", icon: <TrendingUp size={18} /> },
     ] },
     { group: "Settings", items: [
@@ -83,9 +86,10 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
       {tab === "dispatches" && <DispatchesTab dispatches={dispatches} onChanged={refresh} flash={flash} />}
       {tab === "usage" && <UsageTab usage={usage} locations={locations} />}
+      {tab === "inventory" && <BranchInventoryTab inv={branchInv} locations={locations} />}
       {tab === "users" && <UsersTab users={users} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "vendors" && <VendorsTab vendors={vendors} onChanged={refresh} flash={flash} />}
-      {tab === "settings" && <SettingsTab options={options} locations={locations} receivers={receivers} onChanged={refresh} flash={flash} />}
+      {tab === "settings" && <SettingsTab options={options} locations={locations} receivers={receivers} cfg={cfg} onChanged={refresh} flash={flash} />}
       <Toast msg={toast} />
     </Shell>
   );
@@ -564,6 +568,64 @@ function ReportsTab({ reports }: { reports: ReportRow[] }) {
   );
 }
 
+// ---- Branch daily inventory (admin view) -----------------------------------
+function BranchInventoryTab({ inv, locations }: { inv: BranchInventory[]; locations: Location[] }) {
+  const branches = locations.filter((l) => !l.is_warehouse);
+  const dates = [...new Set(inv.map((i) => i.for_date))].sort().reverse();
+  const [date, setDate] = useState(dates[0] ?? new Date().toISOString().slice(0, 10));
+  const [open, setOpen] = useState<string | null>(null);
+  const forDate = inv.filter((i) => i.for_date === date);
+  const byBranch = new Map(forDate.map((i) => [i.branch, i]));
+  return (
+    <>
+      <div className="hint">What each branch counted before ordering. A green tick means they submitted for the selected day.</div>
+      <div className="toolbar">
+        <div className="field" style={{ marginBottom: 0 }}><label style={{ fontSize: 11 }}>Date</label>
+          <select value={date} onChange={(e) => setDate(e.target.value)} style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid var(--line)", fontWeight: 600 }}>
+            {(dates.length ? dates : [date]).map((d) => <option key={d} value={d}>{d}</option>)}
+          </select></div>
+      </div>
+      <div className="panel">
+        <div className="tablewrap">
+          <table>
+            <thead><tr><th>Branch</th><th>Status</th><th>Submitted by</th><th>When</th><th className="num">Items</th><th className="num"></th></tr></thead>
+            <tbody>{branches.map((b) => {
+              const rec = byBranch.get(b.code);
+              return (
+                <tr key={b.code}>
+                  <td className="strong">{b.name}</td>
+                  <td>{rec ? <Badge tone="green">Submitted</Badge> : <Badge tone="red">Not submitted</Badge>}</td>
+                  <td className="sub">{rec?.submitted_by ?? "—"}</td>
+                  <td className="sub">{rec ? fmtDate(rec.submitted_at) : "—"}</td>
+                  <td className="num">{rec ? rec.branch_inventory_lines.length : "—"}</td>
+                  <td className="act">{rec && <button className="btn sm sec" onClick={() => setOpen(open === rec.id ? null : rec.id)}>{open === rec.id ? "Hide" : "View"}</button>}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        </div>
+      </div>
+      {open && (() => {
+        const rec = forDate.find((i) => i.id === open);
+        if (!rec) return null;
+        return (
+          <div className="panel">
+            <div className="ph"><h3>{rec.branch} · {rec.for_date}</h3><span className="sub2">{rec.branch_inventory_lines.length} items</span></div>
+            <div className="tablewrap" style={{ maxHeight: "60vh" }}>
+              <table>
+                <thead><tr><th>Item</th><th className="num">Counted</th></tr></thead>
+                <tbody>{rec.branch_inventory_lines.map((l, i) => (
+                  <tr key={i}><td className="strong">{l.items?.name}<div className="sub">{l.items?.sku}</div></td><td className="num">{num(l.qty)}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })()}
+    </>
+  );
+}
+
 // ---- Branch usage report ---------------------------------------------------
 function UsageTab({ usage, locations }: { usage: UsageRow[]; locations: Location[] }) {
   const branches = locations.filter((l) => !l.is_warehouse);
@@ -783,12 +845,13 @@ function PasswordModal({ user, onClose, onSaved }: { user: UserRow; onClose: () 
 }
 
 // ---- Settings: categories & packaging + receiver names ---------------------
-function SettingsTab({ options, locations, receivers, onChanged, flash }: {
-  options: Option[]; locations: Location[]; receivers: Receiver[]; onChanged: () => Promise<void>; flash: (m: string) => void;
+function SettingsTab({ options, locations, receivers, cfg, onChanged, flash }: {
+  options: Option[]; locations: Location[]; receivers: Receiver[]; cfg: Record<string, string>; onChanged: () => Promise<void>; flash: (m: string) => void;
 }) {
   return (
     <>
-      <div className="hint">These lists feed the <b>Category</b> and <b>Packaging</b> dropdowns on the item form. Removing one here doesn&apos;t change items that already use it.</div>
+      <SchedulingPanel cfg={cfg} onChanged={onChanged} flash={flash} />
+      <div className="hint" style={{ marginTop: 14 }}>These lists feed the <b>Category</b> and <b>Packaging</b> dropdowns on the item form. Removing one here doesn&apos;t change items that already use it.</div>
       <div className="grid2">
         <OptionPanel kind="category" title="Item categories" placeholder="e.g. Dry Spices & Powders" options={options} onChanged={onChanged} flash={flash} />
         <OptionPanel kind="packaging" title="Packaging / units" placeholder="e.g. BOX, PCS, KG" options={options} onChanged={onChanged} flash={flash} />
@@ -796,6 +859,50 @@ function SettingsTab({ options, locations, receivers, onChanged, flash }: {
       <div className="hint" style={{ marginTop: 14 }}>Receiver names per branch — these appear in the dropdown when a branch receiver checks in at the warehouse.</div>
       <ReceiverNamesPanel locations={locations} receivers={receivers} onChanged={onChanged} flash={flash} />
     </>
+  );
+}
+
+function SchedulingPanel({ cfg, onChanged, flash }: { cfg: Record<string, string>; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+  const [f, setF] = useState({
+    timezone: cfg.timezone ?? "Asia/Karachi",
+    req_open: cfg.req_open ?? "11:00", req_close: cfg.req_close ?? "12:00",
+    dispatch_open: cfg.dispatch_open ?? "13:00", dispatch_close: cfg.dispatch_close ?? "16:00",
+    enforce_windows: cfg.enforce_windows ?? "true", require_inventory: cfg.require_inventory ?? "true",
+  });
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setF({
+    timezone: cfg.timezone ?? "Asia/Karachi", req_open: cfg.req_open ?? "11:00", req_close: cfg.req_close ?? "12:00",
+    dispatch_open: cfg.dispatch_open ?? "13:00", dispatch_close: cfg.dispatch_close ?? "16:00",
+    enforce_windows: cfg.enforce_windows ?? "true", require_inventory: cfg.require_inventory ?? "true",
+  }); }, [cfg]);
+  const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
+  async function save() {
+    setBusy(true);
+    try { for (const [k, v] of Object.entries(f)) await configSet(k, v); flash("Scheduling saved"); await onChanged(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
+  }
+  return (
+    <div className="panel">
+      <div className="ph"><h3><Clock size={15} style={{ verticalAlign: "-2px", marginRight: 6 }} />Ordering & dispatch timings</h3></div>
+      <div style={{ padding: 16 }}>
+        <div className="row2">
+          <div className="field"><label>Timezone</label><input value={f.timezone} onChange={(e) => set("timezone", e.target.value)} placeholder="Asia/Karachi" /></div>
+          <div className="field"><label>Enforce the time windows?</label>
+            <select value={f.enforce_windows} onChange={(e) => set("enforce_windows", e.target.value)}><option value="true">Yes — block outside the window</option><option value="false">No — allow anytime (testing)</option></select></div>
+        </div>
+        <div className="row2">
+          <div className="field"><label>Requisitions open</label><input type="time" value={f.req_open} onChange={(e) => set("req_open", e.target.value)} /></div>
+          <div className="field"><label>Requisitions close</label><input type="time" value={f.req_close} onChange={(e) => set("req_close", e.target.value)} /></div>
+        </div>
+        <div className="row2">
+          <div className="field"><label>Dispatch / collection open</label><input type="time" value={f.dispatch_open} onChange={(e) => set("dispatch_open", e.target.value)} /></div>
+          <div className="field"><label>Dispatch / collection close</label><input type="time" value={f.dispatch_close} onChange={(e) => set("dispatch_close", e.target.value)} /></div>
+        </div>
+        <div className="field"><label>Require branch inventory before ordering?</label>
+          <select value={f.require_inventory} onChange={(e) => set("require_inventory", e.target.value)}><option value="true">Yes — must submit inventory first</option><option value="false">No</option></select></div>
+        <button className="btn" disabled={busy} onClick={save}><Check size={15} /> Save timings</button>
+      </div>
+    </div>
   );
 }
 

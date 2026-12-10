@@ -1,27 +1,28 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { ClipboardList, CheckCircle2, Check, X, Bell } from "lucide-react";
-import type { Profile, Requisition, Notification } from "@/lib/types";
-import { fetchRequisitions, fetchNotifications, requisitionDecide, notificationsMarkSeen, signOut } from "@/lib/api";
+import { ClipboardList, CheckCircle2, Check, X, Bell, ClipboardCheck } from "lucide-react";
+import type { Profile, Requisition, Notification, BranchInventory } from "@/lib/types";
+import { fetchRequisitions, fetchNotifications, requisitionDecide, notificationsMarkSeen, signOut, fetchBranchInventory } from "@/lib/api";
 import { num, fmtDate, Badge, Toast } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
-type Tab = "pending" | "history";
-const TITLES: Record<Tab, string> = { pending: "Approvals", history: "Requisition history" };
+type Tab = "pending" | "history" | "inventory";
+const TITLES: Record<Tab, string> = { pending: "Approvals", history: "Requisition history", inventory: "Branch inventory" };
 const statusTone = (s: string) => s === "Pending" ? "amber" : s === "Accepted" ? "indigo" : s === "Collected" ? "green" : "red";
 
 export function ApproverApp({ profile }: { profile: Profile }) {
   const [tab, setTab] = useState<Tab>("pending");
   const [reqs, setReqs] = useState<Requisition[]>([]);
   const [notifs, setNotifs] = useState<Notification[]>([]);
+  const [inv, setInv] = useState<BranchInventory[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [bellOpen, setBellOpen] = useState(false);
   const lastUnseen = useRef<number>(0);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3500); };
 
   const refresh = useCallback(async () => {
-    const [r, n] = await Promise.all([fetchRequisitions(), fetchNotifications()]);
-    setReqs(r); setNotifs(n);
+    const [r, n, bi] = await Promise.all([fetchRequisitions(), fetchNotifications(), fetchBranchInventory()]);
+    setReqs(r); setNotifs(n); setInv(bi);
     const unseen = n.filter((x) => !x.seen).length;
     if (unseen > lastUnseen.current && lastUnseen.current !== 0) {
       const latest = n.find((x) => !x.seen);
@@ -40,6 +41,7 @@ export function ApproverApp({ profile }: { profile: Profile }) {
   const groups: NavGroup[] = [
     { group: "Approvals", items: [
       { key: "pending", label: "Pending approvals", icon: <ClipboardList size={18} />, count: pending.length, warn: true },
+      { key: "inventory", label: "Branch inventory", icon: <ClipboardCheck size={18} /> },
       { key: "history", label: "History", icon: <CheckCircle2 size={18} /> },
     ] },
   ];
@@ -73,6 +75,7 @@ export function ApproverApp({ profile }: { profile: Profile }) {
       whoName={profile.full_name ?? "Approver"} whoSub={profile.email ?? "Admin · Approver"} onSignOut={() => signOut()}
       title={TITLES[tab]} topRight={bell}>
       {tab === "pending" && <Inbox reqs={pending} onChanged={refresh} flash={flash} />}
+      {tab === "inventory" && <InventoryView inv={inv} />}
       {tab === "history" && <History reqs={reqs.filter((r) => r.status !== "Pending")} />}
       <Toast msg={toast} />
     </Shell>
@@ -116,6 +119,34 @@ function Inbox({ reqs, onChanged, flash }: { reqs: Requisition[]; onChanged: () 
               </div>
             )}
           </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
+function InventoryView({ inv }: { inv: BranchInventory[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  if (inv.length === 0) return <div className="panel"><div className="empty">No branch inventories submitted yet.</div></div>;
+  return (
+    <>
+      {inv.map((r) => (
+        <div className="panel" key={r.id}>
+          <div className="ph">
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <h3>{r.branch}</h3><span className="sub2">{r.for_date} · {r.submitted_by ?? ""} · {fmtDate(r.submitted_at)}</span>
+            </div>
+            <button className="btn sm sec" onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Hide" : `${r.branch_inventory_lines.length} items`}</button>
+          </div>
+          {open === r.id && (
+            <div className="tablewrap" style={{ maxHeight: "60vh" }}>
+              <table><thead><tr><th>Item</th><th className="num">Counted</th></tr></thead>
+                <tbody>{r.branch_inventory_lines.map((l, i) => (
+                  <tr key={i}><td className="strong">{l.items?.name}<div className="sub">{l.items?.sku}</div></td><td className="num">{num(l.qty)}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
         </div>
       ))}
     </>
