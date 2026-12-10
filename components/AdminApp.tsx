@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
   Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart, Bell, PackageCheck,
@@ -777,9 +777,12 @@ function PurchaseTab({ rows, items, vendors, pos, onChanged, flash }: {
   const [showAdd, setShowAdd] = useState(false);
   const [makePO, setMakePO] = useState(false);
   const [printPO, setPrintPO] = useState<PurchaseOrder | null>(null);
+  const seeded = useRef(false);
 
-  // seed the builder from the reorder suggestions once
+  // seed the builder from the reorder suggestions ONCE (don't clobber edits on auto-refresh)
   useEffect(() => {
+    if (seeded.current || rows.length === 0) return;
+    seeded.current = true;
     setLines(rows.map((r) => ({ item_id: r.item_id, name: r.name, sku: r.sku, in_wh: r.in_wh, unit_price: r.unit_price, qty: String(r.suggested_order) })));
     setSel(new Set(rows.map((r) => r.item_id)));
   }, [rows]);
@@ -818,6 +821,7 @@ function PurchaseTab({ rows, items, vendors, pos, onChanged, flash }: {
             </div>
           )}
         </div>
+        <button className="btn sec" onClick={() => { seeded.current = false; setLines(rows.map((r) => ({ item_id: r.item_id, name: r.name, sku: r.sku, in_wh: r.in_wh, unit_price: r.unit_price, qty: String(r.suggested_order) }))); setSel(new Set(rows.map((r) => r.item_id))); seeded.current = true; }}>Reset to reorder list</button>
         <div className="spacer" />
         <div className="wh-pill"><span className="d" /> {chosen.length} items · {money(total)}</div>
         <button className="btn" disabled={chosen.length === 0} onClick={() => setMakePO(true)}><ShoppingCart size={15} /> Create PO</button>
@@ -836,7 +840,7 @@ function PurchaseTab({ rows, items, vendors, pos, onChanged, flash }: {
                   <td className="num"><input className="qtyinput" type="number" min="0" value={l.qty} onChange={(e) => setQty(l.item_id, e.target.value)} /></td>
                   <td className="num sub">{money(l.unit_price)}</td>
                   <td className="num strong">{money(Number(l.qty) * l.unit_price)}</td>
-                  <td className="act"><button className="btn sm danger" onClick={() => removeLine(l.item_id)}><X size={13} /></button></td>
+                  <td className="act"><button className="btn sm danger" title="Remove from list" onClick={() => removeLine(l.item_id)}><Trash2 size={13} /></button></td>
                 </tr>
               ))}</tbody>
             </table>
