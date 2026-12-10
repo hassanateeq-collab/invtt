@@ -1,6 +1,6 @@
 "use client";
-import { LogOut } from "lucide-react";
-import type { ReactNode } from "react";
+import { LogOut, PanelLeft } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { cx } from "@/lib/ui";
 
 export interface NavItem { key: string; label: string; icon: ReactNode; count?: number; warn?: boolean; }
@@ -18,11 +18,15 @@ export function Shell({ brandSub, groups, active, onNav, whoName, whoSub, onSign
   topRight?: ReactNode;
   children: ReactNode;
 }) {
+  const [collapsed, setCollapsed] = useState(false);
   const initials = whoName.split(" ").map((s) => s[0]).join("").slice(0, 2).toUpperCase() || "U";
   return (
-    <div className="app">
+    <div className={cx("app", collapsed && "collapsed")}>
       <aside className="side">
         <div className="brand">
+          <button className="sidetoggle" onClick={() => setCollapsed((c) => !c)} title={collapsed ? "Expand menu" : "Collapse menu"}>
+            <PanelLeft size={18} />
+          </button>
           <div className="mark">H</div>
           <div className="name">Hamsun Supply<span>{brandSub}</span></div>
         </div>
@@ -31,7 +35,7 @@ export function Shell({ brandSub, groups, active, onNav, whoName, whoSub, onSign
             <div key={g.group}>
               <div className="navgrp">{g.group}</div>
               {g.items.map((it) => (
-                <button key={it.key} className={cx("navitem", active === it.key && "active")} onClick={() => onNav(it.key)}>
+                <button key={it.key} className={cx("navitem", active === it.key && "active")} onClick={() => onNav(it.key)} title={it.label}>
                   {it.icon}<span>{it.label}</span>
                   {typeof it.count === "number" && it.count > 0 && <span className={cx("count", it.warn && "warn")}>{it.count}</span>}
                 </button>
@@ -42,13 +46,15 @@ export function Shell({ brandSub, groups, active, onNav, whoName, whoSub, onSign
         <div className="foot">
           <div className="avatar">{initials}</div>
           <div className="who">{whoName}<span>{whoSub}</span></div>
-          <button className="logout" onClick={onSignOut} title="Sign out"><LogOut size={16} /></button>
         </div>
       </aside>
       <div className="main">
         <div className="topbar">
           <h1>{title}</h1>
           {topRight}
+          <button className="topLogout" onClick={onSignOut} title="Sign out">
+            <LogOut size={15} /><span>Sign out</span>
+          </button>
         </div>
         <div className="content">{children}</div>
       </div>
