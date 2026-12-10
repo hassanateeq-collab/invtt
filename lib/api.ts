@@ -80,6 +80,7 @@ export const requisitionCreate = (lines: { item_id: string; qty: number }[], not
   rpc<string>("requisition_create", { p_lines: lines, p_note: note, p_branch: branch });
 export const requisitionDecide = (p_req: string, p_action: "accept" | "reject", p_reason: string | null) =>
   rpc<void>("requisition_decide", { p_req, p_action, p_reason });
+export const requisitionReady = (p_req: string) => rpc<void>("requisition_ready", { p_req });
 export const requisitionCollect = (p_req: string, lines: { item_id: string; qty: number }[]) =>
   rpc<string>("requisition_collect", { p_req, p_lines: lines });
 export const dispatchCreate = (p_branch: string, lines: { item_id: string; qty: number }[], note: string | null) =>
@@ -137,8 +138,8 @@ export async function fetchReceivers(branch?: string): Promise<Receiver[]> {
 }
 export const receiverAdd = (branch: string, name: string) => rpc<string>("receiver_add", { p_branch: branch, p_name: name });
 export const receiverDelete = (id: string) => rpc<void>("receiver_delete", { p_id: id });
-export const receiverCheckout = (req: string, receiver: string, lines: { item_id: string; qty: number }[]) =>
-  rpc<string>("receiver_checkout", { p_req: req, p_receiver: receiver, p_lines: lines });
+export const receiverCheckout = (req: string, receiver: string, lines: { item_id: string; qty: number }[], remarks: string | null = null) =>
+  rpc<string>("receiver_checkout", { p_req: req, p_receiver: receiver, p_lines: lines, p_remarks: remarks });
 
 // ---- Branch usage report ---------------------------------------------------
 export async function fetchDispatchUsage(): Promise<UsageRow[]> {

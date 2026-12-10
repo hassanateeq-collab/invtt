@@ -4,15 +4,15 @@ import { Package, ClipboardList, Inbox, Search, Send, Check, ClipboardCheck } fr
 import type { Profile, StockRow, Requisition, Dispatch, Item, BranchInventory } from "@/lib/types";
 import {
   fetchStock, fetchItems, fetchRequisitions, fetchDispatches, issue, branchCount,
-  requisitionCreate, requisitionCollect, dispatchReceive, signOut,
+  requisitionCreate, dispatchReceive, signOut,
   fetchConfig, fetchBranchInventory, branchInventorySubmit,
 } from "@/lib/api";
-import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday } from "@/lib/ui";
+import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "inventory" | "stock" | "requisitions" | "incoming";
 const TITLES: Record<Tab, string> = { inventory: "Daily inventory", stock: "My stock", requisitions: "My requisitions", incoming: "Incoming" };
-const statusTone = (s: string) => s === "Pending" ? "amber" : s === "Accepted" ? "indigo" : s === "Collected" ? "green" : "red";
+const statusTone = (s: string) => s === "Pending" ? "amber" : s === "Accepted" ? "amber" : s === "Ready" ? "indigo" : s === "Collected" ? "green" : "red";
 const dispTone = (s: string) => s === "In transit" ? "indigo" : s === "Received" ? "green" : "amber";
 
 export function BranchApp({ profile }: { profile: Profile }) {
@@ -72,7 +72,7 @@ export function BranchApp({ profile }: { profile: Profile }) {
       title={TITLES[tab]} topRight={<div className="spacer-top wh-pill"><span className="d" /> {branch}</div>}>
       {tab === "inventory" && <DailyInventory stock={stock} items={items} received={receivedToday} inv={inv} branch={branch} today={today} onChanged={refresh} flash={flash} onGoOrder={() => setTab("stock")} canOrder={canOrder} orderReason={orderReason} />}
       {tab === "stock" && <MyStock stock={stock} items={items} canOrder={canOrder} orderReason={orderReason} onChanged={refresh} flash={flash} />}
-      {tab === "requisitions" && <MyRequisitions reqs={reqs} onChanged={refresh} flash={flash} />}
+      {tab === "requisitions" && <MyRequisitions reqs={reqs} />}
       {tab === "incoming" && <Incoming dispatches={dispatches} onChanged={refresh} flash={flash} />}
       <Toast msg={toast} />
     </Shell>
@@ -222,8 +222,7 @@ function RequestBuilder({ items, onClose, onSaved }: { items: Item[]; onClose: (
   );
 }
 
-function MyRequisitions({ reqs, onChanged, flash }: { reqs: Requisition[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
-  const [collect, setCollect] = useState<Requisition | null>(null);
+function MyRequisitions({ reqs }: { reqs: Requisition[] }) {
   if (reqs.length === 0) return <div className="panel"><div className="empty">No requisitions yet.</div></div>;
   return (
     <>
@@ -233,33 +232,12 @@ function MyRequisitions({ reqs, onChanged, flash }: { reqs: Requisition[]; onCha
           <div style={{ padding: "12px 18px" }}>
             {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}</span><b>{num(l.qty)}</b></div>)}
             {r.status === "Rejected" && r.reject_reason && <div className="sub" style={{ marginTop: 8 }}>Reason: {r.reject_reason}</div>}
-            {r.status === "Accepted" && <button className="btn" style={{ marginTop: 12 }} onClick={() => setCollect(r)}><Check size={15} /> Collect</button>}
+            {r.status === "Ready" && <div className="sub" style={{ marginTop: 8 }}>📦 Ready at the warehouse — your receiver can collect it.</div>}
+            <ReqTimeline r={r} />
           </div>
         </div>
       ))}
-      {collect && <CollectModal req={collect} onClose={() => setCollect(null)} onSaved={async (m) => { setCollect(null); flash(m); await onChanged(); }} />}
     </>
-  );
-}
-
-function CollectModal({ req, onClose, onSaved }: { req: Requisition; onClose: () => void; onSaved: (m: string) => void }) {
-  const [qtys, setQtys] = useState<Record<string, string>>(Object.fromEntries(req.requisition_lines.map((l) => [l.item_id, String(Math.max(0, l.qty - l.collected))])));
-  const [busy, setBusy] = useState(false);
-  async function save() {
-    const lines = Object.entries(qtys).map(([item_id, v]) => ({ item_id, qty: Number(v) || 0 })).filter((l) => l.qty > 0);
-    setBusy(true); try { const dn = await requisitionCollect(req.id, lines); onSaved(`Collected — ${dn}`); } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
-  }
-  return (
-    <Modal title={`Collect ${req.ref}`} onClose={onClose}
-      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy} onClick={save}><Check size={15} /> Confirm collection</button></>}>
-      <div className="sub">Enter the quantities you&apos;re collecting. Anything short stays with the warehouse.</div>
-      {req.requisition_lines.map((l) => (
-        <div className="dnrow" key={l.id}>
-          <span>{l.items?.name}<div className="sub">asked {num(l.qty)}</div></span>
-          <input className="qtyinput" type="number" min="0" value={qtys[l.item_id] ?? ""} onChange={(e) => setQtys((s) => ({ ...s, [l.item_id]: e.target.value }))} />
-        </div>
-      ))}
-    </Modal>
   );
 }
 

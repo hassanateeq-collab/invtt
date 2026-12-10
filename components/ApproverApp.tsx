@@ -3,12 +3,12 @@ import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { ClipboardList, CheckCircle2, Check, X, Bell, ClipboardCheck } from "lucide-react";
 import type { Profile, Requisition, Notification, BranchInventory } from "@/lib/types";
 import { fetchRequisitions, fetchNotifications, requisitionDecide, notificationsMarkSeen, signOut, fetchBranchInventory } from "@/lib/api";
-import { num, fmtDate, Badge, Toast } from "@/lib/ui";
+import { num, fmtDate, Badge, Toast, ReqTimeline } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "pending" | "history" | "inventory";
 const TITLES: Record<Tab, string> = { pending: "Approvals", history: "Requisition history", inventory: "Branch inventory" };
-const statusTone = (s: string) => s === "Pending" ? "amber" : s === "Accepted" ? "indigo" : s === "Collected" ? "green" : "red";
+const statusTone = (s: string) => s === "Pending" ? "amber" : s === "Accepted" ? "amber" : s === "Ready" ? "indigo" : s === "Collected" ? "green" : "red";
 
 export function ApproverApp({ profile }: { profile: Profile }) {
   const [tab, setTab] = useState<Tab>("pending");
@@ -168,6 +168,7 @@ function History({ reqs }: { reqs: Requisition[] }) {
           <div style={{ padding: "12px 18px" }}>
             {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}</span><b>{num(l.qty)}</b></div>)}
             {r.status === "Rejected" && r.reject_reason && <div className="sub" style={{ marginTop: 8 }}>Reason: {r.reject_reason}</div>}
+            <ReqTimeline r={r} />
           </div>
         </div>
       ))}

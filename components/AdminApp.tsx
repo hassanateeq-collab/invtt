@@ -2,15 +2,17 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
-  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart,
+  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart, Bell, PackageCheck,
 } from "lucide-react";
 import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
+  fetchNotifications, notificationsMarkSeen, requisitionReady,
   itemUpsert, itemDelete, itemsImport, receive, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
-import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv } from "@/lib/ui";
+import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline } from "@/lib/ui";
+import type { Notification } from "@/lib/types";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "dashboard" | "warehouse" | "whdaily" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "benchmark" | "purchase" | "users" | "vendors" | "settings";
@@ -36,14 +38,16 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const [cfg, setCfg] = useState<Record<string, string>>({});
   const [benchmarks, setBenchmarks] = useState<Benchmark[]>([]);
   const [purchase, setPurchase] = useState<PurchaseRow[]>([]);
+  const [notifs, setNotifs] = useState<Notification[]>([]);
+  const [bellOpen, setBellOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, i, s, r, d, rp, u, o, v, rc, ug, c, bm, po] = await Promise.all([
-      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchConfig(), fetchBenchmarks(), fetchPurchaseOrder(),
+    const [l, i, s, r, d, rp, u, o, v, rc, ug, c, bm, po, n] = await Promise.all([
+      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchConfig(), fetchBenchmarks(), fetchPurchaseOrder(), fetchNotifications(),
     ]);
-    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug); setCfg(c); setBenchmarks(bm); setPurchase(po);
+    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug); setCfg(c); setBenchmarks(bm); setPurchase(po); setNotifs(n);
   }, []);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -79,17 +83,39 @@ export function AdminApp({ profile }: { profile: Profile }) {
     ] },
   ];
 
+  const adminNotifs = notifs.filter((n) => n.for_role === "admin");
+  const unseen = adminNotifs.filter((n) => !n.seen).length;
+  async function openBell() {
+    const next = !bellOpen; setBellOpen(next);
+    if (next && unseen > 0) { try { await notificationsMarkSeen(); await refresh(); } catch { /* ignore */ } }
+  }
+  const bell = (
+    <div style={{ position: "relative" }}>
+      <button className="bellbtn" onClick={openBell} title="Notifications"><Bell size={18} />{unseen > 0 && <span className="belldot">{unseen}</span>}</button>
+      {bellOpen && (
+        <div className="bellpop">
+          <div className="bellpop-h">Notifications</div>
+          {adminNotifs.length === 0 ? <div className="empty">Nothing yet.</div> : adminNotifs.slice(0, 20).map((n) => (
+            <button key={n.id} className="bellitem" onClick={() => { setTab("requisitions"); setBellOpen(false); }}>
+              <div className="t">{n.title}<span>{n.body} · {fmtDate(n.created_at)}</span></div>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <Shell brandSub="Admin · Warehouse" groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? "Admin"} whoSub={profile.email ?? "Administrator"} onSignOut={() => signOut()}
       title={TITLES[tab]}
-      topRight={<div className="spacer-top wh-pill"><span className="d" /> Main Warehouse</div>}>
+      topRight={<><div className="spacer-top" />{bell}<div className="wh-pill"><span className="d" /> Main Warehouse</div></>}>
       {tab === "dashboard" && <Dashboard items={items} reqs={reqs} dispatches={dispatches} />}
       {tab === "warehouse" && <WarehouseTab items={items} options={options} onChanged={refresh} flash={flash} />}
       {tab === "whdaily" && <WhDailyTab flash={flash} />}
       {tab === "receive" && <ReceiveTab items={items} reports={reports} onChanged={refresh} flash={flash} />}
       {tab === "reports" && <ReportsTab reports={reports} />}
-      {tab === "requisitions" && <RequisitionsTab reqs={reqs} />}
+      {tab === "requisitions" && <RequisitionsTab reqs={reqs} dispatches={dispatches} onChanged={refresh} flash={flash} />}
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
       {tab === "dispatches" && <DispatchesTab dispatches={dispatches} onChanged={refresh} flash={flash} />}
       {tab === "usage" && <UsageTab usage={usage} locations={locations} />}
@@ -103,7 +129,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
   );
 }
 
-const statusTone = (s: string) => s === "Pending" ? "amber" : s === "Accepted" ? "indigo" : s === "Collected" ? "green" : "red";
+const statusTone = (s: string) => s === "Pending" ? "amber" : s === "Accepted" ? "amber" : s === "Ready" ? "indigo" : s === "Collected" ? "green" : "red";
 const dispTone = (s: string) => s === "Requested" ? "amber" : s === "In transit" ? "indigo" : "green";
 
 function Dashboard({ items, reqs, dispatches }: { items: ItemWH[]; reqs: Requisition[]; dispatches: Dispatch[] }) {
@@ -431,27 +457,40 @@ function ReceiveTab({ items, reports, onChanged, flash }: {
 }
 
 // ---- Requisitions ----------------------------------------------------------
-function RequisitionsTab({ reqs }: { reqs: Requisition[] }) {
+function RequisitionsTab({ reqs, dispatches, onChanged, flash }: { reqs: Requisition[]; dispatches: Dispatch[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const dispFor = (reqId: string) => dispatches.find((d) => d.requisition_id === reqId) ?? null;
+  async function markReady(id: string) {
+    setBusy(true);
+    try { await requisitionReady(id); flash("Marked ready — branch notified on Slack"); await onChanged(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
+  }
   if (reqs.length === 0) return <div className="panel"><div className="empty">No requisitions yet.</div></div>;
   return (
     <>
-      {reqs.map((r) => (
-        <div className="panel" key={r.id}>
-          <div className="ph">
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <h3>{r.ref}</h3><span className="sub2">{r.branch} · {r.raised_by} · {fmtDate(r.created_at)}</span>
+      {reqs.map((r) => {
+        const d = dispFor(r.id);
+        return (
+          <div className="panel" key={r.id}>
+            <div className="ph">
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <h3>{r.ref}</h3><span className="sub2">{r.branch} · {r.raised_by} · {fmtDate(r.created_at)}</span>
+              </div>
+              <Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge>
             </div>
-            <Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge>
+            <div style={{ padding: "12px 18px" }}>
+              {r.requisition_lines.map((l) => (
+                <div className="dnrow" key={l.id}><span>{l.items?.name}</span><b>{num(l.qty)}{l.collected > 0 && l.collected < l.qty ? ` · got ${num(l.collected)}` : ""}</b></div>
+              ))}
+              {r.status === "Rejected" && r.reject_reason && <div className="sub" style={{ marginTop: 8 }}>Reason: {r.reject_reason}</div>}
+              <ReqTimeline r={{ ...r, received_by: d?.received_by ?? null, remarks: d?.remarks ?? null, dn: d?.dn ?? null }} />
+              {r.status === "Pending" && <div className="sub" style={{ marginTop: 10 }}>⏳ Awaiting approval from Preha (Approver).</div>}
+              {r.status === "Accepted" && <button className="btn" style={{ marginTop: 12 }} disabled={busy} onClick={() => markReady(r.id)}><PackageCheck size={15} /> Mark ready for collection</button>}
+              {r.status === "Ready" && <div className="sub" style={{ marginTop: 10 }}>📦 Ready — waiting for {r.branch} to collect.</div>}
+            </div>
           </div>
-          <div style={{ padding: "12px 18px" }}>
-            {r.requisition_lines.map((l) => (
-              <div className="dnrow" key={l.id}><span>{l.items?.name}</span><b>{num(l.qty)}{l.collected > 0 && l.collected < l.qty ? ` · got ${num(l.collected)}` : ""}</b></div>
-            ))}
-            {r.status === "Rejected" && r.reject_reason && <div className="sub" style={{ marginTop: 8 }}>Reason: {r.reject_reason}</div>}
-            {r.status === "Pending" && <div className="sub" style={{ marginTop: 10 }}>⏳ Awaiting approval from Preha (Approver).</div>}
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </>
   );
 }
@@ -922,6 +961,7 @@ function UsersTab({ users, locations, onChanged, flash }: { users: UserRow[]; lo
                 <td>{
                   u.role === "admin" ? <Badge tone="indigo">Admin</Badge> :
                   u.role === "approver" ? <Badge tone="indigo">Approver</Badge> :
+                  u.role === "accounts" ? <Badge tone="indigo">Accounts</Badge> :
                   u.role === "fnb" ? <Badge tone="amber">FnB · all branches</Badge> :
                   u.role === "receiver" ? <Badge tone="green">Receiver · {u.branch ?? "—"}</Badge> :
                   <Badge tone="gray">Branch · {u.branch ?? "—"}</Badge>
@@ -971,6 +1011,7 @@ function UserModal({ user, branches, onClose, onSaved }: { user?: UserRow; branc
           <option value="fnb">FnB manager (all branches)</option>
           <option value="receiver">Receiver (branch collector)</option>
           <option value="approver">Admin (Approver)</option>
+          <option value="accounts">Accounts</option>
           <option value="admin">Admin</option>
         </select></div>
         {needsBranch && <div className="field"><label>Branch</label><select value={f.branch} onChange={(e) => set("branch", e.target.value)}>{branches.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</select></div>}

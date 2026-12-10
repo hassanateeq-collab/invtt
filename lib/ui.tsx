@@ -31,6 +31,35 @@ export function windowOpen(cfg: Record<string, string>, kind: "req" | "dispatch"
   return !!open && !!close && hm >= open && hm < close;
 }
 
+// Requisition lifecycle tracker — shown to everyone
+export function ReqTimeline({ r }: { r: {
+  status: string; raised_by: string | null; created_at: string;
+  decided_at: string | null; ready_at: string | null; ready_by: string | null; collected_at: string | null;
+  received_by?: string | null; remarks?: string | null; dn?: string | null;
+} }) {
+  const rejected = r.status === "Rejected";
+  const steps: { label: string; at: string | null; done: boolean; bad?: boolean }[] = [
+    { label: `Requisition placed${r.raised_by ? ` · ${r.raised_by}` : ""}`, at: r.created_at, done: true },
+    rejected
+      ? { label: "Rejected by Preha", at: r.decided_at, done: true, bad: true }
+      : { label: "Approved by Preha", at: r.decided_at, done: !!r.decided_at },
+    { label: `Ready for collection${r.ready_by ? ` · ${r.ready_by}` : ""}`, at: r.ready_at, done: !!r.ready_at },
+    { label: `Collected${r.received_by ? ` · ${r.received_by}` : ""}${r.dn ? ` · ${r.dn}` : ""}`, at: r.collected_at, done: !!r.collected_at },
+  ];
+  const shown = rejected ? steps.slice(0, 2) : steps;
+  return (
+    <div className="track">
+      {shown.map((s, i) => (
+        <div className={cx("track-step", s.done && "done", s.bad && "bad")} key={i}>
+          <span className="track-dot" />
+          <span className="track-lab">{s.label}{s.at ? <span className="track-at"> · {fmtDate(s.at)}</span> : null}</span>
+        </div>
+      ))}
+      {r.remarks ? <div className="track-step"><span className="track-dot" /><span className="track-lab">Remarks: {r.remarks}</span></div> : null}
+    </div>
+  );
+}
+
 export function Modal({ title, onClose, children, footer, wide }: {
   title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean;
 }) {

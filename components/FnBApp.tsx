@@ -3,12 +3,12 @@ import { useEffect, useMemo, useState, useCallback } from "react";
 import { Send, ClipboardList, Search } from "lucide-react";
 import type { Profile, Location, Item, Requisition, BranchInventory } from "@/lib/types";
 import { fetchLocations, fetchItems, fetchRequisitions, requisitionCreate, signOut, fetchConfig, fetchBranchInventory } from "@/lib/api";
-import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday } from "@/lib/ui";
+import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "order" | "requisitions";
 const TITLES: Record<Tab, string> = { order: "Order for a branch", requisitions: "Requisitions" };
-const statusTone = (s: string) => s === "Pending" ? "amber" : s === "Accepted" ? "indigo" : s === "Collected" ? "green" : "red";
+const statusTone = (s: string) => s === "Pending" ? "amber" : s === "Accepted" ? "amber" : s === "Ready" ? "indigo" : s === "Collected" ? "green" : "red";
 
 export function FnBApp({ profile }: { profile: Profile }) {
   const [tab, setTab] = useState<Tab>("order");
@@ -131,6 +131,7 @@ function ReqList({ reqs }: { reqs: Requisition[] }) {
           <div style={{ padding: "12px 18px" }}>
             {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}</span><b>{num(l.qty)}</b></div>)}
             {r.status === "Rejected" && r.reject_reason && <div className="sub" style={{ marginTop: 8 }}>Reason: {r.reject_reason}</div>}
+            <ReqTimeline r={r} />
           </div>
         </div>
       ))}

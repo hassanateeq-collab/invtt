@@ -25,7 +25,7 @@ export function ReceiverApp({ profile }: { profile: Profile }) {
     return () => clearInterval(t);
   }, [refresh]);
 
-  const toCollect = reqs.filter((r) => r.status === "Accepted");
+  const toCollect = reqs.filter((r) => r.status === "Ready");
   const groups: NavGroup[] = [
     { group: branch + " receiving", items: [
       { key: "collect", label: "To collect", icon: <PackageCheck size={18} />, count: toCollect.length, warn: true },
@@ -54,7 +54,7 @@ export function ReceiverApp({ profile }: { profile: Profile }) {
       {!who ? (
         <div className="panel"><div className="empty">Check in with your name above to see the orders waiting for collection.</div></div>
       ) : toCollect.length === 0 ? (
-        <div className="panel"><div className="empty">No approved orders waiting for {branch} right now.</div></div>
+        <div className="panel"><div className="empty">No orders ready for collection for {branch} right now. (Approved orders appear here once Admin marks them Ready.)</div></div>
       ) : (
         toCollect.map((r) => (
           <div className="panel" key={r.id}>
@@ -62,7 +62,7 @@ export function ReceiverApp({ profile }: { profile: Profile }) {
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <h3>{r.ref}</h3><span className="sub2"><ClipboardList size={13} style={{ verticalAlign: "-2px" }} /> {r.raised_by} · {fmtDate(r.created_at)}</span>
               </div>
-              <Badge tone="indigo">Approved</Badge>
+              <Badge tone="indigo">Ready</Badge>
             </div>
             <div style={{ padding: "12px 18px" }}>
               {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}</span><b>{num(l.qty)}</b></div>)}
@@ -83,6 +83,7 @@ function CheckoutModal({ req, who, onClose, onSaved }: { req: Requisition; who: 
   const [rows, setRows] = useState(() => req.requisition_lines.map((l: ReqLine) => ({
     item_id: l.item_id, name: l.items?.name ?? "", asked: l.qty, checked: true, qty: String(l.qty),
   })));
+  const [remarks, setRemarks] = useState("");
   const [busy, setBusy] = useState(false);
   const toggle = (i: number) => setRows((s) => s.map((r, j) => j === i ? { ...r, checked: !r.checked } : r));
   const setQty = (i: number, v: string) => setRows((s) => s.map((r, j) => j === i ? { ...r, qty: v } : r));
@@ -91,7 +92,7 @@ function CheckoutModal({ req, who, onClose, onSaved }: { req: Requisition; who: 
     const lines = rows.filter((r) => r.checked && Number(r.qty) > 0).map((r) => ({ item_id: r.item_id, qty: Number(r.qty) }));
     if (!lines.length) return;
     setBusy(true);
-    try { const dn = await receiverCheckout(req.id, who, lines); onSaved(`Checked out — dispatch ${dn} on its way`); }
+    try { const dn = await receiverCheckout(req.id, who, lines, remarks.trim() || null); onSaved(`Checked out — dispatch ${dn} on its way`); }
     catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
   }
   return (
@@ -110,6 +111,7 @@ function CheckoutModal({ req, who, onClose, onSaved }: { req: Requisition; who: 
           </div>
         ))}
       </div>
+      <div className="field" style={{ marginTop: 12 }}><label>Remarks (optional)</label><input value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="e.g. 2 pcs short, damaged packing…" /></div>
     </Modal>
   );
 }

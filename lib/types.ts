@@ -1,4 +1,4 @@
-export type Role = "admin" | "branch" | "fnb" | "approver" | "receiver";
+export type Role = "admin" | "branch" | "fnb" | "approver" | "receiver" | "accounts";
 
 export interface Notification {
   id: string;
@@ -161,7 +161,7 @@ export interface StockRow {
   low: boolean;
 }
 
-export type ReqStatus = "Pending" | "Accepted" | "Collected" | "Rejected";
+export type ReqStatus = "Pending" | "Accepted" | "Ready" | "Collected" | "Rejected";
 
 export interface ReqLine {
   id: string;
@@ -182,6 +182,8 @@ export interface Requisition {
   reject_reason: string | null;
   created_at: string;
   decided_at: string | null;
+  ready_at: string | null;
+  ready_by: string | null;
   collected_at: string | null;
   requisition_lines: ReqLine[];
 }
@@ -204,6 +206,7 @@ export interface Dispatch {
   note: string | null;
   status: DispatchStatus;
   received_by: string | null;
+  remarks: string | null;
   requisition_id: string | null;
   created_at: string;
   dispatched_at: string | null;
