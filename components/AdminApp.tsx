@@ -129,7 +129,11 @@ function WarehouseTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged:
   const [importing, setImporting] = useState(false);
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return s ? items.filter((i) => (i.name + " " + i.sku + " " + (i.company ?? "")).toLowerCase().includes(s)) : items;
+    const list = s ? items.filter((i) => (i.name + " " + i.sku + " " + (i.company ?? "")).toLowerCase().includes(s)) : items.slice();
+    return list.sort((a, b) => {
+      const ca = a.category ?? "￿", cb = b.category ?? "￿"; // uncategorised last
+      return ca === cb ? a.name.localeCompare(b.name) : ca.localeCompare(cb);
+    });
   }, [items, q]);
   async function del(i: ItemWH) {
     if (!confirm(`Delete "${i.name}"? If it has stock history it will be archived (hidden) instead of erased.`)) return;
