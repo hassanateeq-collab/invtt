@@ -65,6 +65,27 @@ export interface PurchaseRow {
   suggested_order: number;
 }
 
+export interface POLine {
+  id: string;
+  po_id: string;
+  item_id: string;
+  qty: number;
+  unit_price: number;
+  amount: number;
+  items?: { sku: string; name: string } | null;
+}
+export interface PurchaseOrder {
+  id: string;
+  po_no: string;
+  vendor: string | null;
+  status: string;
+  note: string | null;
+  created_by: string | null;
+  created_at: string;
+  total: number;
+  purchase_order_lines: POLine[];
+}
+
 export interface WhLedgerRow {
   item_id: string;
   name: string;

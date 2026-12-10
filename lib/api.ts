@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -180,6 +180,15 @@ export async function fetchPurchaseOrder(): Promise<PurchaseRow[]> {
   const { data, error } = await supabase.from("v_purchase_order").select("*").order("name");
   if (error) throw new Error(error.message);
   return (data ?? []) as PurchaseRow[];
+}
+export const poCreate = (p: { vendor: string | null; note: string | null; lines: { item_id: string; qty: number; unit_price: number }[] }) =>
+  rpc<string>("po_create", { p });
+export async function fetchPurchaseOrders(): Promise<PurchaseOrder[]> {
+  const { data, error } = await supabase.from("purchase_orders")
+    .select("*, purchase_order_lines(*, items(sku,name))")
+    .order("created_at", { ascending: false }).limit(200);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as PurchaseOrder[];
 }
 
 export async function fetchBranchInventory(): Promise<BranchInventory[]> {

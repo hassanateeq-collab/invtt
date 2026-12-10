@@ -1,24 +1,26 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback } from "react";
-import { Warehouse, ShoppingCart, Search, Download, Printer } from "lucide-react";
-import type { Profile, ItemWH, PurchaseRow } from "@/lib/types";
-import { fetchItemsWH, fetchPurchaseOrder, signOut } from "@/lib/api";
-import { money, num, Toast, csvDownload } from "@/lib/ui";
+import { Warehouse, ShoppingCart, Search, Download, Printer, FileText } from "lucide-react";
+import type { Profile, ItemWH, PurchaseRow, PurchaseOrder } from "@/lib/types";
+import { fetchItemsWH, fetchPurchaseOrder, fetchPurchaseOrders, signOut } from "@/lib/api";
+import { money, num, fmtDate, Toast, csvDownload } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
+import { PODocument } from "@/components/AdminApp";
 
-type Tab = "stock" | "purchase";
-const TITLES: Record<Tab, string> = { stock: "Warehouse stock", purchase: "Purchase order" };
+type Tab = "stock" | "purchase" | "pos";
+const TITLES: Record<Tab, string> = { stock: "Warehouse stock", purchase: "Purchase order", pos: "Purchase orders" };
 
 export function AccountsApp({ profile }: { profile: Profile }) {
-  const [tab, setTab] = useState<Tab>("purchase");
+  const [tab, setTab] = useState<Tab>("pos");
   const [items, setItems] = useState<ItemWH[]>([]);
   const [purchase, setPurchase] = useState<PurchaseRow[]>([]);
+  const [pos, setPos] = useState<PurchaseOrder[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [i, po] = await Promise.all([fetchItemsWH(), fetchPurchaseOrder()]);
-    setItems(i); setPurchase(po);
+    const [i, po, pol] = await Promise.all([fetchItemsWH(), fetchPurchaseOrder(), fetchPurchaseOrders()]);
+    setItems(i); setPurchase(po); setPos(pol);
   }, []);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -28,7 +30,8 @@ export function AccountsApp({ profile }: { profile: Profile }) {
 
   const groups: NavGroup[] = [
     { group: "Accounts", items: [
-      { key: "purchase", label: "Purchase order", icon: <ShoppingCart size={18} />, count: purchase.length, warn: true },
+      { key: "pos", label: "Purchase orders", icon: <FileText size={18} />, count: pos.length },
+      { key: "purchase", label: "Reorder needs", icon: <ShoppingCart size={18} />, count: purchase.length, warn: true },
       { key: "stock", label: "Warehouse stock", icon: <Warehouse size={18} /> },
     ] },
   ];
@@ -39,6 +42,7 @@ export function AccountsApp({ profile }: { profile: Profile }) {
       title={TITLES[tab]} topRight={<div className="spacer-top wh-pill"><span className="d" /> Accounts</div>}>
       {tab === "stock" && <StockView items={items} />}
       {tab === "purchase" && <PurchaseView rows={purchase} />}
+      {tab === "pos" && <POsView pos={pos} />}
       <Toast msg={toast} />
     </Shell>
   );
@@ -72,6 +76,26 @@ function StockView({ items }: { items: ItemWH[] }) {
         </table>
       </div></div>
     </>
+  );
+}
+
+function POsView({ pos }: { pos: PurchaseOrder[] }) {
+  const [open, setOpen] = useState<PurchaseOrder | null>(null);
+  if (open) return <PODocument po={open} onBack={() => setOpen(null)} />;
+  if (pos.length === 0) return <div className="panel"><div className="empty">No purchase orders yet. Admin creates these from the reorder list.</div></div>;
+  return (
+    <div className="panel"><div className="tablewrap">
+      <table>
+        <thead><tr><th>PO #</th><th>Vendor</th><th>Date</th><th className="num">Items</th><th className="num">Total</th><th className="num"></th></tr></thead>
+        <tbody>{pos.map((p) => (
+          <tr key={p.id}>
+            <td className="strong">{p.po_no}</td><td className="sub">{p.vendor ?? "—"}</td><td className="sub">{fmtDate(p.created_at)}</td>
+            <td className="num">{p.purchase_order_lines.length}</td><td className="num strong">{money(p.total)}</td>
+            <td className="act"><button className="btn sm sec" onClick={() => setOpen(p)}><Printer size={13} /> View / Print</button></td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div></div>
   );
 }
 

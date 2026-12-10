@@ -7,12 +7,12 @@ import {
 import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
-  fetchNotifications, notificationsMarkSeen, requisitionReady,
+  fetchNotifications, notificationsMarkSeen, requisitionReady, poCreate, fetchPurchaseOrders,
   itemUpsert, itemDelete, itemsImport, receive, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday } from "@/lib/ui";
-import type { Notification } from "@/lib/types";
+import type { Notification, PurchaseOrder } from "@/lib/types";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "dashboard" | "warehouse" | "whdaily" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "benchmark" | "purchase" | "users" | "vendors" | "settings";
@@ -39,15 +39,16 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const [benchmarks, setBenchmarks] = useState<Benchmark[]>([]);
   const [purchase, setPurchase] = useState<PurchaseRow[]>([]);
   const [notifs, setNotifs] = useState<Notification[]>([]);
+  const [pos, setPos] = useState<PurchaseOrder[]>([]);
   const [bellOpen, setBellOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, i, s, r, d, rp, u, o, v, rc, ug, c, bm, po, n] = await Promise.all([
-      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchConfig(), fetchBenchmarks(), fetchPurchaseOrder(), fetchNotifications(),
+    const [l, i, s, r, d, rp, u, o, v, rc, ug, c, bm, po, n, pol] = await Promise.all([
+      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchConfig(), fetchBenchmarks(), fetchPurchaseOrder(), fetchNotifications(), fetchPurchaseOrders(),
     ]);
-    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug); setCfg(c); setBenchmarks(bm); setPurchase(po); setNotifs(n);
+    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug); setCfg(c); setBenchmarks(bm); setPurchase(po); setNotifs(n); setPos(pol);
   }, []);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -120,7 +121,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "dispatches" && <DispatchesTab dispatches={dispatches} onChanged={refresh} flash={flash} />}
       {tab === "usage" && <UsageTab usage={usage} locations={locations} />}
       {tab === "benchmark" && <BenchmarkTab items={items} benchmarks={benchmarks} onChanged={refresh} flash={flash} />}
-      {tab === "purchase" && <PurchaseTab rows={purchase} />}
+      {tab === "purchase" && <PurchaseTab rows={purchase} items={items} vendors={vendors} pos={pos} onChanged={refresh} flash={flash} />}
       {tab === "users" && <UsersTab users={users} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "vendors" && <VendorsTab vendors={vendors} onChanged={refresh} flash={flash} />}
       {tab === "settings" && <SettingsTab options={options} locations={locations} receivers={receivers} cfg={cfg} onChanged={refresh} flash={flash} />}
@@ -765,46 +766,175 @@ function BenchmarkTab({ items, benchmarks, onChanged, flash }: {
   );
 }
 
-// ---- Purchase order --------------------------------------------------------
-function PurchaseTab({ rows }: { rows: PurchaseRow[] }) {
-  const totalValue = rows.reduce((s, r) => s + r.suggested_order * r.unit_price, 0);
-  function exportCsv() {
-    const out: (string | number | null)[][] = [["SKU", "Item", "Category", "In WH", "Reorder at", "Monthly need", "Suggested order", "Est. cost"]];
-    rows.forEach((r) => out.push([r.sku, r.name, r.category, r.in_wh, r.reorder_at, r.monthly_qty, r.suggested_order, Math.round(r.suggested_order * r.unit_price)]));
-    csvDownload(`purchase-order-${new Date().toISOString().slice(0, 10)}.csv`, out);
+// ---- Purchase order builder ------------------------------------------------
+type POline = { item_id: string; name: string; sku: string; in_wh: number; unit_price: number; qty: string };
+function PurchaseTab({ rows, items, vendors, pos, onChanged, flash }: {
+  rows: PurchaseRow[]; items: ItemWH[]; vendors: Vendor[]; pos: PurchaseOrder[]; onChanged: () => Promise<void>; flash: (m: string) => void;
+}) {
+  const [lines, setLines] = useState<POline[]>([]);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [addQ, setAddQ] = useState("");
+  const [showAdd, setShowAdd] = useState(false);
+  const [makePO, setMakePO] = useState(false);
+  const [printPO, setPrintPO] = useState<PurchaseOrder | null>(null);
+
+  // seed the builder from the reorder suggestions once
+  useEffect(() => {
+    setLines(rows.map((r) => ({ item_id: r.item_id, name: r.name, sku: r.sku, in_wh: r.in_wh, unit_price: r.unit_price, qty: String(r.suggested_order) })));
+    setSel(new Set(rows.map((r) => r.item_id)));
+  }, [rows]);
+
+  const setQty = (id: string, v: string) => setLines((s) => s.map((l) => l.item_id === id ? { ...l, qty: v } : l));
+  const toggle = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const removeLine = (id: string) => { setLines((s) => s.filter((l) => l.item_id !== id)); setSel((s) => { const n = new Set(s); n.delete(id); return n; }); };
+  function addItem(i: ItemWH) {
+    if (lines.some((l) => l.item_id === i.id)) return;
+    setLines((s) => [...s, { item_id: i.id, name: i.name, sku: i.sku, in_wh: i.wh_qty, unit_price: i.unit_price, qty: "1" }]);
+    setSel((s) => new Set(s).add(i.id));
+    setShowAdd(false); setAddQ("");
   }
+  const addable = useMemo(() => {
+    const s = addQ.trim().toLowerCase(); if (!s) return [];
+    return items.filter((i) => !lines.some((l) => l.item_id === i.id) && (i.name + " " + i.sku).toLowerCase().includes(s)).slice(0, 8);
+  }, [items, lines, addQ]);
+  const chosen = lines.filter((l) => sel.has(l.item_id) && Number(l.qty) > 0);
+  const total = chosen.reduce((s, l) => s + Number(l.qty) * l.unit_price, 0);
+
+  if (printPO) return <PODocument po={printPO} onBack={() => setPrintPO(null)} />;
+
   return (
-    <div className="usage-report">
-      <div className="print-head"><h2>Hamsun Supply — Purchase Order</h2><div className="sub">{new Date().toLocaleDateString()} · items at or below reorder level</div></div>
-      <div className="hint no-print">Items whose warehouse stock has reached the reorder level. <b>Suggested order</b> tops each item back up to its monthly need.</div>
-      <div className="toolbar no-print">
+    <>
+      <div className="hint">Tick the items to buy (the reorder list is pre‑selected), adjust quantities, add any other item, then <b>Create PO</b> to generate a printable purchase order with amounts. Umair (Accounts) sees every PO you create.</div>
+      <div className="toolbar">
+        <div style={{ position: "relative" }}>
+          <button className="btn sec" onClick={() => setShowAdd((v) => !v)}><Plus size={15} /> Add item</button>
+          {showAdd && (
+            <div className="bellpop" style={{ left: 0, width: 320 }}>
+              <div style={{ padding: 10 }}><div className="search" style={{ width: "100%" }}><Search size={14} /><input autoFocus value={addQ} onChange={(e) => setAddQ(e.target.value)} placeholder="Find item to add…" /></div></div>
+              <div style={{ maxHeight: 260, overflow: "auto" }}>
+                {addable.map((i) => <button key={i.id} className="bellitem" onClick={() => addItem(i)}><div className="t">{i.name}<span>{i.sku} · {money(i.unit_price)}</span></div></button>)}
+                {addQ && addable.length === 0 && <div className="empty">No match.</div>}
+              </div>
+            </div>
+          )}
+        </div>
         <div className="spacer" />
-        <button className="btn sec" onClick={exportCsv}><Download size={14} /> CSV</button>
-        <button className="btn" onClick={() => window.print()}><Printer size={15} /> Print / PDF</button>
-      </div>
-      <div className="kpis" style={{ gridTemplateColumns: "repeat(2,1fr)", marginBottom: 14 }}>
-        <div className="kpi"><div className="lab">Items to order</div><div className="val">{rows.length}</div></div>
-        <div className="kpi"><div className="lab">Estimated cost</div><div className="val">{money(totalValue)}</div></div>
+        <div className="wh-pill"><span className="d" /> {chosen.length} items · {money(total)}</div>
+        <button className="btn" disabled={chosen.length === 0} onClick={() => setMakePO(true)}><ShoppingCart size={15} /> Create PO</button>
       </div>
       <div className="panel">
-        <div className="tablewrap">
-          {rows.length === 0 ? <div className="empty">Nothing needs ordering — all benchmarked items are above their reorder level. 🎉</div> : (
+        <div className="ph"><h3>Items to order</h3><span className="sub2">{lines.length} in list</span></div>
+        <div className="tablewrap" style={{ maxHeight: "60vh" }}>
+          {lines.length === 0 ? <div className="empty">Nothing below reorder level. Use “Add item” to order anything manually.</div> : (
             <table>
-              <thead><tr><th>SKU</th><th>Item</th><th>Category</th><th className="num">In WH</th><th className="num">Reorder at</th><th className="num">Monthly</th><th className="num">Order qty</th><th className="num">Est. cost</th></tr></thead>
-              <tbody>{rows.map((r) => (
-                <tr key={r.item_id}>
-                  <td className="mono sub">{r.sku}</td>
-                  <td className="strong">{r.name}</td>
-                  <td className="sub">{r.category ?? "—"}</td>
-                  <td className="num"><span className="stockcell low">{num(r.in_wh)}</span></td>
-                  <td className="num sub">{num(r.reorder_at)}</td>
-                  <td className="num sub">{num(r.monthly_qty)}</td>
-                  <td className="num strong">{num(r.suggested_order)}</td>
-                  <td className="num">{money(r.suggested_order * r.unit_price)}</td>
+              <thead><tr><th style={{ width: 34 }}></th><th>Item</th><th className="num">In WH</th><th className="num">Order qty</th><th className="num">Unit price</th><th className="num">Amount</th><th></th></tr></thead>
+              <tbody>{lines.map((l) => (
+                <tr key={l.item_id} style={{ opacity: sel.has(l.item_id) ? 1 : .5 }}>
+                  <td><input type="checkbox" checked={sel.has(l.item_id)} onChange={() => toggle(l.item_id)} style={{ width: 16, height: 16 }} /></td>
+                  <td className="strong">{l.name}<div className="sub">{l.sku}</div></td>
+                  <td className="num"><span className="stockcell low">{num(l.in_wh)}</span></td>
+                  <td className="num"><input className="qtyinput" type="number" min="0" value={l.qty} onChange={(e) => setQty(l.item_id, e.target.value)} /></td>
+                  <td className="num sub">{money(l.unit_price)}</td>
+                  <td className="num strong">{money(Number(l.qty) * l.unit_price)}</td>
+                  <td className="act"><button className="btn sm danger" onClick={() => removeLine(l.item_id)}><X size={13} /></button></td>
                 </tr>
               ))}</tbody>
             </table>
           )}
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="ph"><h3>Created purchase orders</h3><span className="sub2">{pos.length}</span></div>
+        <div className="tablewrap">
+          {pos.length === 0 ? <div className="empty">No purchase orders yet.</div> : (
+            <table>
+              <thead><tr><th>PO #</th><th>Vendor</th><th>Date</th><th className="num">Items</th><th className="num">Total</th><th className="num"></th></tr></thead>
+              <tbody>{pos.map((p) => (
+                <tr key={p.id}>
+                  <td className="strong">{p.po_no}</td>
+                  <td className="sub">{p.vendor ?? "—"}</td>
+                  <td className="sub">{fmtDate(p.created_at)}</td>
+                  <td className="num">{p.purchase_order_lines.length}</td>
+                  <td className="num strong">{money(p.total)}</td>
+                  <td className="act"><button className="btn sm sec" onClick={() => setPrintPO(p)}><Printer size={13} /> View / Print</button></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      </div>
+
+      {makePO && <POModal lines={chosen} total={total} vendors={vendors} onClose={() => setMakePO(false)}
+        onSaved={async (m) => { setMakePO(false); flash(m); await onChanged(); }} />}
+    </>
+  );
+}
+
+function POModal({ lines, total, vendors, onClose, onSaved }: {
+  lines: POline[]; total: number; vendors: Vendor[]; onClose: () => void; onSaved: (m: string) => void;
+}) {
+  const [vendor, setVendor] = useState(""); const [note, setNote] = useState(""); const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true);
+    try {
+      const no = await poCreate({ vendor: vendor.trim() || null, note: note.trim() || null,
+        lines: lines.map((l) => ({ item_id: l.item_id, qty: Number(l.qty) || 0, unit_price: l.unit_price })) });
+      onSaved(`Purchase order ${no} created`);
+    } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
+  }
+  return (
+    <Modal title="Create purchase order" onClose={onClose} wide
+      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy} onClick={save}><Check size={15} /> Create PO</button></>}>
+      <div className="row2">
+        <div className="field"><label>Vendor</label>
+          <input list="po-vendors" value={vendor} onChange={(e) => setVendor(e.target.value)} placeholder="Pick or type…" />
+          <datalist id="po-vendors">{vendors.map((v) => <option key={v.id} value={v.name} />)}</datalist>
+        </div>
+        <div className="field"><label>Note (optional)</label><input value={note} onChange={(e) => setNote(e.target.value)} /></div>
+      </div>
+      <div style={{ border: "1px solid var(--line)", borderRadius: 8, overflow: "hidden", maxHeight: 280, overflowY: "auto" }}>
+        {lines.map((l) => (
+          <div className="dnrow" key={l.item_id} style={{ padding: "7px 12px" }}>
+            <span>{l.name}<div className="sub">{num(Number(l.qty))} × {money(l.unit_price)}</div></span>
+            <b>{money(Number(l.qty) * l.unit_price)}</b>
+          </div>
+        ))}
+      </div>
+      <div className="dnrow" style={{ fontWeight: 700 }}><span>Total</span><b>{money(total)}</b></div>
+    </Modal>
+  );
+}
+
+export function PODocument({ po, onBack }: { po: PurchaseOrder; onBack: () => void }) {
+  return (
+    <div className="usage-report">
+      <div className="toolbar no-print">
+        <button className="btn sec" onClick={onBack}><X size={15} /> Back</button>
+        <div className="spacer" />
+        <button className="btn" onClick={() => window.print()}><Printer size={15} /> Print / PDF</button>
+      </div>
+      <div className="po-doc">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 18 }}>
+          <div><h2 style={{ fontSize: 20, fontWeight: 800 }}>Hamsun Supply</h2><div className="sub">Purchase Order</div></div>
+          <div style={{ textAlign: "right" }}><div className="strong" style={{ fontSize: 16 }}>{po.po_no}</div><div className="sub">{fmtDate(po.created_at)}</div></div>
+        </div>
+        <div className="row2" style={{ marginBottom: 14 }}>
+          <div><div className="sub">Vendor</div><div className="strong">{po.vendor ?? "—"}</div></div>
+          <div><div className="sub">Raised by</div><div className="strong">{po.created_by ?? "—"}</div></div>
+        </div>
+        {po.note && <div className="sub" style={{ marginBottom: 12 }}>Note: {po.note}</div>}
+        <table>
+          <thead><tr><th>#</th><th>Item</th><th className="num">Qty</th><th className="num">Unit price</th><th className="num">Amount</th></tr></thead>
+          <tbody>{po.purchase_order_lines.map((l, i) => (
+            <tr key={l.id}><td className="sub">{i + 1}</td><td className="strong">{l.items?.name}<div className="sub">{l.items?.sku}</div></td>
+              <td className="num">{num(l.qty)}</td><td className="num">{money(l.unit_price)}</td><td className="num strong">{money(l.amount)}</td></tr>
+          ))}</tbody>
+          <tfoot><tr><td colSpan={4} className="num strong" style={{ borderTop: "2px solid var(--ink)" }}>Total</td><td className="num strong" style={{ borderTop: "2px solid var(--ink)" }}>{money(po.total)}</td></tr></tfoot>
+        </table>
+        <div style={{ marginTop: 40, display: "flex", justifyContent: "space-between" }}>
+          <div className="sub">Authorised by ______________________</div>
+          <div className="sub">Received by ______________________</div>
         </div>
       </div>
     </div>
