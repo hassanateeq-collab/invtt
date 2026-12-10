@@ -7,7 +7,7 @@ import {
 import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers,
-  itemUpsert, itemDelete, itemsImport, receive, whAdjust, requisitionDecide, dispatchCreate, dispatchSend, signOut,
+  itemUpsert, itemDelete, itemsImport, receive, requisitionDecide, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword,
 } from "@/lib/api";
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv } from "@/lib/ui";
@@ -126,7 +126,6 @@ function WarehouseTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged:
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState<ItemWH | null>(null);
   const [addNew, setAddNew] = useState(false);
-  const [adj, setAdj] = useState<ItemWH | null>(null);
   const [importing, setImporting] = useState(false);
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -170,7 +169,6 @@ function WarehouseTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged:
                     <td className="num">{money(i.wh_value)}</td>
                     <td>{i.low ? <Badge tone="red">Low</Badge> : <Badge tone="green">OK</Badge>}</td>
                     <td className="act">
-                      <button className="btn sm sec" onClick={() => setAdj(i)}>Adjust</button>{" "}
                       <button className="btn sm sec" onClick={() => setEdit(i)}><Pencil size={13} /></button>{" "}
                       <button className="btn sm danger" onClick={() => del(i)}><Trash2 size={13} /></button>
                     </td>
@@ -181,7 +179,6 @@ function WarehouseTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged:
         </div>
       </div>
       {(addNew || edit) && <ItemModal item={edit} onClose={() => { setAddNew(false); setEdit(null); }} onSaved={async (m) => { setAddNew(false); setEdit(null); flash(m); await onChanged(); }} />}
-      {adj && <AdjustModal item={adj} onClose={() => setAdj(null)} onSaved={async (m) => { setAdj(null); flash(m); await onChanged(); }} />}
       {importing && <ImportModal onClose={() => setImporting(false)} onSaved={async (m) => { setImporting(false); flash(m); await onChanged(); }} />}
     </>
   );
@@ -388,19 +385,6 @@ function ReceiveTab({ items, reports, onChanged, flash }: {
         </div>
       </div>
     </>
-  );
-}
-
-function AdjustModal({ item, onClose, onSaved }: { item: ItemWH; onClose: () => void; onSaved: (m: string) => void }) {
-  const [delta, setDelta] = useState(""); const [note, setNote] = useState(""); const [busy, setBusy] = useState(false);
-  async function save() { setBusy(true); try { const ref = await whAdjust(item.id, Number(delta) || 0, note.trim() || null); onSaved(`Adjusted — ${ref}`); } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); } }
-  return (
-    <Modal title={`Adjust WH — ${item.name}`} onClose={onClose}
-      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy || !delta || Number(delta) === 0} onClick={save}>Save</button></>}>
-      <div className="sub">Current {num(item.wh_qty)}. Enter a +/- correction (e.g. -2 for breakage).</div>
-      <div className="field"><label>+/- quantity</label><input type="number" value={delta} onChange={(e) => setDelta(e.target.value)} /></div>
-      <div className="field"><label>Reason (optional)</label><input value={note} onChange={(e) => setNote(e.target.value)} /></div>
-    </Modal>
   );
 }
 
