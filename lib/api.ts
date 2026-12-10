@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -117,3 +117,12 @@ export async function fetchVendors(): Promise<Vendor[]> {
 }
 export const vendorUpsert = (p: Record<string, unknown>) => rpc<string>("vendor_upsert", { p });
 export const vendorDelete = (id: string) => rpc<void>("vendor_delete", { p_id: id });
+
+// ---- Notifications (approver) ----------------------------------------------
+export async function fetchNotifications(): Promise<Notification[]> {
+  const { data, error } = await supabase.from("notifications").select("*")
+    .order("created_at", { ascending: false }).limit(100);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Notification[];
+}
+export const notificationsMarkSeen = () => rpc<void>("notifications_mark_seen", {});

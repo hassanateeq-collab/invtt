@@ -7,6 +7,7 @@ import { Login } from "@/components/Login";
 import { AdminApp } from "@/components/AdminApp";
 import { BranchApp } from "@/components/BranchApp";
 import { FnBApp } from "@/components/FnBApp";
+import { ApproverApp } from "@/components/ApproverApp";
 
 export default function Page() {
   const [ready, setReady] = useState(false);
@@ -48,5 +49,6 @@ export default function Page() {
 
   if (profile.role === "admin") return <AdminApp profile={profile} />;
   if (profile.role === "fnb") return <FnBApp profile={profile} />;
+  if (profile.role === "approver") return <ApproverApp profile={profile} />;
   return <BranchApp profile={profile} />;
 }

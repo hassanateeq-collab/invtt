@@ -7,7 +7,7 @@ import {
 import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors,
-  itemUpsert, itemDelete, itemsImport, receive, requisitionDecide, dispatchCreate, dispatchSend, signOut,
+  itemUpsert, itemDelete, itemsImport, receive, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete,
 } from "@/lib/api";
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv } from "@/lib/ui";
@@ -72,7 +72,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "warehouse" && <WarehouseTab items={items} options={options} onChanged={refresh} flash={flash} />}
       {tab === "receive" && <ReceiveTab items={items} reports={reports} onChanged={refresh} flash={flash} />}
       {tab === "reports" && <ReportsTab reports={reports} />}
-      {tab === "requisitions" && <RequisitionsTab reqs={reqs} onChanged={refresh} flash={flash} />}
+      {tab === "requisitions" && <RequisitionsTab reqs={reqs} />}
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
       {tab === "dispatches" && <DispatchesTab dispatches={dispatches} onChanged={refresh} flash={flash} />}
       {tab === "users" && <UsersTab users={users} locations={locations} onChanged={refresh} flash={flash} />}
@@ -411,14 +411,7 @@ function ReceiveTab({ items, reports, onChanged, flash }: {
 }
 
 // ---- Requisitions ----------------------------------------------------------
-function RequisitionsTab({ reqs, onChanged, flash }: { reqs: Requisition[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
-  const [rejecting, setRejecting] = useState<string | null>(null);
-  const [reason, setReason] = useState(""); const [busy, setBusy] = useState(false);
-  async function act(id: string, action: "accept" | "reject", r?: string) {
-    setBusy(true);
-    try { await requisitionDecide(id, action, r ?? null); flash(action === "accept" ? "Requisition accepted" : "Requisition rejected"); setRejecting(null); setReason(""); await onChanged(); }
-    catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
-  }
+function RequisitionsTab({ reqs }: { reqs: Requisition[] }) {
   if (reqs.length === 0) return <div className="panel"><div className="empty">No requisitions yet.</div></div>;
   return (
     <>
@@ -435,18 +428,7 @@ function RequisitionsTab({ reqs, onChanged, flash }: { reqs: Requisition[]; onCh
               <div className="dnrow" key={l.id}><span>{l.items?.name}</span><b>{num(l.qty)}{l.collected > 0 && l.collected < l.qty ? ` · got ${num(l.collected)}` : ""}</b></div>
             ))}
             {r.status === "Rejected" && r.reject_reason && <div className="sub" style={{ marginTop: 8 }}>Reason: {r.reject_reason}</div>}
-            {r.status === "Pending" && (rejecting === r.id ? (
-              <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-                <input className="qtyinput" style={{ flex: 1, width: "auto", textAlign: "left" }} autoFocus placeholder="Reason (required)" value={reason} onChange={(e) => setReason(e.target.value)} />
-                <button className="btn danger" disabled={busy || !reason.trim()} onClick={() => act(r.id, "reject", reason.trim())}>Confirm</button>
-                <button className="btn sec" onClick={() => setRejecting(null)}>Cancel</button>
-              </div>
-            ) : (
-              <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-                <button className="btn" disabled={busy} onClick={() => act(r.id, "accept")}><Check size={15} /> Accept</button>
-                <button className="btn danger" disabled={busy} onClick={() => { setRejecting(r.id); setReason(""); }}><X size={15} /> Reject</button>
-              </div>
-            ))}
+            {r.status === "Pending" && <div className="sub" style={{ marginTop: 10 }}>⏳ Awaiting approval from Preha (Approver).</div>}
           </div>
         </div>
       ))}
@@ -589,7 +571,13 @@ function UsersTab({ users, locations, onChanged, flash }: { users: UserRow[]; lo
               <tr key={u.id}>
                 <td className="strong">{u.full_name ?? "—"}</td>
                 <td className="sub">{u.email}</td>
-                <td>{u.role === "admin" ? <Badge tone="indigo">Admin</Badge> : u.role === "fnb" ? <Badge tone="amber">FnB · all branches</Badge> : <Badge tone="gray">Branch · {u.branch ?? "—"}</Badge>}</td>
+                <td>{
+                  u.role === "admin" ? <Badge tone="indigo">Admin</Badge> :
+                  u.role === "approver" ? <Badge tone="indigo">Approver</Badge> :
+                  u.role === "fnb" ? <Badge tone="amber">FnB · all branches</Badge> :
+                  u.role === "receiver" ? <Badge tone="green">Receiver · {u.branch ?? "—"}</Badge> :
+                  <Badge tone="gray">Branch · {u.branch ?? "—"}</Badge>
+                }</td>
                 <td className="act">
                   <button className="btn sm sec" onClick={() => setEdit(u)}><Pencil size={13} /></button>{" "}
                   <button className="btn sm sec" onClick={() => setPwFor(u)}><KeyRound size={13} /> Password</button>
@@ -613,11 +601,13 @@ function UserModal({ user, branches, onClose, onSaved }: { user?: UserRow; branc
   async function save() {
     setBusy(true);
     try {
-      if (user) { await userUpdate(user.id, { full_name: f.full_name.trim(), role: f.role, branch: f.role === "branch" ? f.branch : null }); onSaved("User updated"); }
-      else { await userCreate({ email: f.email.trim(), password: f.password, full_name: f.full_name.trim(), role: f.role, branch: f.role === "branch" ? f.branch : null }); onSaved("User created"); }
+      const needsBranch = f.role === "branch" || f.role === "receiver";
+      if (user) { await userUpdate(user.id, { full_name: f.full_name.trim(), role: f.role, branch: needsBranch ? f.branch : null }); onSaved("User updated"); }
+      else { await userCreate({ email: f.email.trim(), password: f.password, full_name: f.full_name.trim(), role: f.role, branch: needsBranch ? f.branch : null }); onSaved("User created"); }
     } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
   }
-  const disabled = busy || (!user && (!f.email.trim() || f.password.length < 6)) || (f.role === "branch" && !f.branch);
+  const needsBranch = f.role === "branch" || f.role === "receiver";
+  const disabled = busy || (!user && (!f.email.trim() || f.password.length < 6)) || (needsBranch && !f.branch);
   return (
     <Modal title={user ? "Edit user" : "Add user"} onClose={onClose}
       footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={disabled} onClick={save}>{user ? "Save" : "Create user"}</button></>}>
@@ -628,8 +618,14 @@ function UserModal({ user, branches, onClose, onSaved }: { user?: UserRow; branc
       </>}
       {user && <div className="sub">{f.email}</div>}
       <div className="row2">
-        <div className="field"><label>Role</label><select value={f.role} onChange={(e) => set("role", e.target.value)}><option value="branch">Branch manager</option><option value="fnb">FnB manager (all branches)</option><option value="admin">Admin</option></select></div>
-        {f.role === "branch" && <div className="field"><label>Branch</label><select value={f.branch} onChange={(e) => set("branch", e.target.value)}>{branches.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</select></div>}
+        <div className="field"><label>Role</label><select value={f.role} onChange={(e) => set("role", e.target.value)}>
+          <option value="branch">Branch manager</option>
+          <option value="fnb">FnB manager (all branches)</option>
+          <option value="receiver">Receiver (branch collector)</option>
+          <option value="approver">Admin (Approver)</option>
+          <option value="admin">Admin</option>
+        </select></div>
+        {needsBranch && <div className="field"><label>Branch</label><select value={f.branch} onChange={(e) => set("branch", e.target.value)}>{branches.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</select></div>}
       </div>
     </Modal>
   );

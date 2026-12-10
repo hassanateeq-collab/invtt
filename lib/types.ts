@@ -1,4 +1,17 @@
-export type Role = "admin" | "branch" | "fnb";
+export type Role = "admin" | "branch" | "fnb" | "approver" | "receiver";
+
+export interface Notification {
+  id: string;
+  for_role: string;
+  kind: string;
+  title: string;
+  body: string | null;
+  ref: string | null;
+  branch: string | null;
+  requisition_id: string | null;
+  seen: boolean;
+  created_at: string;
+}
 
 export interface Option {
   id: string;
