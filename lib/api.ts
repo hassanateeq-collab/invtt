@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -106,4 +106,14 @@ export async function fetchOptions(): Promise<Option[]> {
 }
 export const optionAdd = (kind: "category" | "packaging", value: string) =>
   rpc<string>("option_add", { p_kind: kind, p_value: value });
+export const optionUpdate = (id: string, value: string) => rpc<void>("option_update", { p_id: id, p_value: value });
 export const optionDelete = (id: string) => rpc<void>("option_delete", { p_id: id });
+
+// ---- Vendors (admin) -------------------------------------------------------
+export async function fetchVendors(): Promise<Vendor[]> {
+  const { data, error } = await supabase.from("vendors").select("*").order("name");
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Vendor[];
+}
+export const vendorUpsert = (p: Record<string, unknown>) => rpc<string>("vendor_upsert", { p });
+export const vendorDelete = (id: string) => rpc<void>("vendor_delete", { p_id: id });

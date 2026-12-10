@@ -6,6 +6,17 @@ export interface Option {
   value: string;
 }
 
+export interface Vendor {
+  id: string;
+  name: string;
+  contact: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  notes: string | null;
+  created_at: string;
+}
+
 export interface Profile {
   id: string;
   full_name: string | null;

@@ -2,22 +2,22 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
-  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal,
+  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store,
 } from "lucide-react";
-import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option } from "@/lib/types";
+import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor } from "@/lib/types";
 import {
-  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions,
+  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors,
   itemUpsert, itemDelete, itemsImport, receive, requisitionDecide, dispatchCreate, dispatchSend, signOut,
-  userCreate, userUpdate, userSetPassword, optionAdd, optionDelete,
+  userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete,
 } from "@/lib/api";
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
-type Tab = "dashboard" | "warehouse" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "users" | "settings";
+type Tab = "dashboard" | "warehouse" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "users" | "vendors" | "settings";
 const TITLES: Record<Tab, string> = {
   dashboard: "Dashboard", warehouse: "Warehouse stock", receive: "Receive stock", reports: "Reports",
   requisitions: "Requisitions", branches: "Branch stock", dispatches: "Dispatches", users: "Users",
-  settings: "Settings · Categories & Packaging",
+  vendors: "Vendors", settings: "Settings · Categories & Packaging",
 };
 
 export function AdminApp({ profile }: { profile: Profile }) {
@@ -30,14 +30,15 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const [reports, setReports] = useState<ReportRow[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [options, setOptions] = useState<Option[]>([]);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, i, s, r, d, rp, u, o] = await Promise.all([
-      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(),
+    const [l, i, s, r, d, rp, u, o, v] = await Promise.all([
+      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(),
     ]);
-    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o);
+    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v);
   }, []);
   useEffect(() => { refresh().catch((e) => flash(e.message)); }, [refresh]);
 
@@ -57,7 +58,8 @@ export function AdminApp({ profile }: { profile: Profile }) {
     ] },
     { group: "Settings", items: [
       { key: "users", label: "Users", icon: <Users size={18} /> },
-      { key: "settings", label: "Categories & Packaging", icon: <SlidersHorizontal size={18} /> },
+      { key: "vendors", label: "Vendors", icon: <Store size={18} /> },
+      { key: "settings", label: "Settings", icon: <SlidersHorizontal size={18} /> },
     ] },
   ];
 
@@ -74,6 +76,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
       {tab === "dispatches" && <DispatchesTab dispatches={dispatches} onChanged={refresh} flash={flash} />}
       {tab === "users" && <UsersTab users={users} locations={locations} onChanged={refresh} flash={flash} />}
+      {tab === "vendors" && <VendorsTab vendors={vendors} onChanged={refresh} flash={flash} />}
       {tab === "settings" && <SettingsTab options={options} onChanged={refresh} flash={flash} />}
       <Toast msg={toast} />
     </Shell>
@@ -660,15 +663,23 @@ function OptionPanel({ kind, title, placeholder, options, onChanged, flash }: {
   kind: "category" | "packaging"; title: string; placeholder: string; options: Option[]; onChanged: () => Promise<void>; flash: (m: string) => void;
 }) {
   const [val, setVal] = useState(""); const [busy, setBusy] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null); const [editVal, setEditVal] = useState("");
   const rows = options.filter((o) => o.kind === kind);
+  const noun = kind === "category" ? "category" : "packaging option";
   async function add() {
     const v = val.trim(); if (!v) return;
     setBusy(true);
     try { await optionAdd(kind, v); setVal(""); flash(`Added "${v}"`); await onChanged(); }
     catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
   }
+  async function saveEdit(o: Option) {
+    const v = editVal.trim(); if (!v || v === o.value) { setEditId(null); return; }
+    setBusy(true);
+    try { await optionUpdate(o.id, v); setEditId(null); flash(`Renamed to "${v}" — items updated`); await onChanged(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
+  }
   async function del(o: Option) {
-    if (!confirm(`Remove "${o.value}" from the list? Items already using it keep the value.`)) return;
+    if (!confirm(`Remove the ${noun} "${o.value}"? Items already using it keep the value.`)) return;
     try { await optionDelete(o.id); flash("Removed"); await onChanged(); }
     catch (e) { alert(e instanceof Error ? e.message : "Failed"); }
   }
@@ -685,13 +696,104 @@ function OptionPanel({ kind, title, placeholder, options, onChanged, flash }: {
           <table>
             <tbody>{rows.map((o) => (
               <tr key={o.id}>
-                <td className="strong">{o.value}</td>
-                <td className="act"><button className="btn sm danger" onClick={() => del(o)}><Trash2 size={13} /></button></td>
+                {editId === o.id ? (
+                  <td colSpan={2}>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <input className="qtyinput" style={{ flex: 1, width: "auto", textAlign: "left" }} autoFocus value={editVal}
+                        onChange={(e) => setEditVal(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") saveEdit(o); if (e.key === "Escape") setEditId(null); }} />
+                      <button className="btn sm" disabled={busy} onClick={() => saveEdit(o)}><Check size={13} /></button>
+                      <button className="btn sm sec" onClick={() => setEditId(null)}><X size={13} /></button>
+                    </div>
+                  </td>
+                ) : (
+                  <>
+                    <td className="strong">{o.value}</td>
+                    <td className="act">
+                      <button className="btn sm sec" onClick={() => { setEditId(o.id); setEditVal(o.value); }}><Pencil size={13} /></button>{" "}
+                      <button className="btn sm danger" onClick={() => del(o)}><Trash2 size={13} /></button>
+                    </td>
+                  </>
+                )}
               </tr>
             ))}</tbody>
           </table>
         )}
       </div>
     </div>
+  );
+}
+
+// ---- Vendors ---------------------------------------------------------------
+function VendorsTab({ vendors, onChanged, flash }: { vendors: Vendor[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+  const [q, setQ] = useState("");
+  const [add, setAdd] = useState(false);
+  const [edit, setEdit] = useState<Vendor | null>(null);
+  const rows = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return s ? vendors.filter((v) => (v.name + " " + (v.contact ?? "") + " " + (v.phone ?? "") + " " + (v.email ?? "")).toLowerCase().includes(s)) : vendors;
+  }, [vendors, q]);
+  async function del(v: Vendor) {
+    if (!confirm(`Delete vendor "${v.name}"?`)) return;
+    try { await vendorDelete(v.id); flash("Vendor deleted"); await onChanged(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); }
+  }
+  return (
+    <>
+      <div className="toolbar">
+        <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search vendors…" /></div>
+        <div className="spacer" />
+        <button className="btn" onClick={() => setAdd(true)}><Plus size={15} /> Add vendor</button>
+      </div>
+      <div className="panel">
+        <div className="tablewrap">
+          <table>
+            <thead><tr><th>Vendor</th><th>Contact</th><th>Phone</th><th>Email</th><th className="num">Actions</th></tr></thead>
+            <tbody>
+              {rows.length === 0 ? <tr><td colSpan={5}><div className="empty">No vendors yet.</div></td></tr> :
+                rows.map((v) => (
+                  <tr key={v.id}>
+                    <td className="strong">{v.name}{v.address ? <div className="sub">{v.address}</div> : null}</td>
+                    <td className="sub">{v.contact ?? "—"}</td>
+                    <td className="sub">{v.phone ?? "—"}</td>
+                    <td className="sub">{v.email ?? "—"}</td>
+                    <td className="act">
+                      <button className="btn sm sec" onClick={() => setEdit(v)}><Pencil size={13} /></button>{" "}
+                      <button className="btn sm danger" onClick={() => del(v)}><Trash2 size={13} /></button>
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {(add || edit) && <VendorModal vendor={edit} onClose={() => { setAdd(false); setEdit(null); }} onSaved={async (m) => { setAdd(false); setEdit(null); flash(m); await onChanged(); }} />}
+    </>
+  );
+}
+
+function VendorModal({ vendor, onClose, onSaved }: { vendor: Vendor | null; onClose: () => void; onSaved: (m: string) => void }) {
+  const [f, setF] = useState({
+    name: vendor?.name ?? "", contact: vendor?.contact ?? "", phone: vendor?.phone ?? "",
+    email: vendor?.email ?? "", address: vendor?.address ?? "", notes: vendor?.notes ?? "",
+  });
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
+  async function save() {
+    setBusy(true);
+    try { await vendorUpsert({ id: vendor?.id, ...f, name: f.name.trim() }); onSaved(vendor ? "Vendor updated" : "Vendor added"); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
+  }
+  return (
+    <Modal title={vendor ? "Edit vendor" : "Add vendor"} onClose={onClose}
+      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy || !f.name.trim()} onClick={save}>{vendor ? "Save" : "Add vendor"}</button></>}>
+      <div className="field"><label>Vendor name</label><input autoFocus value={f.name} onChange={(e) => set("name", e.target.value)} /></div>
+      <div className="row2">
+        <div className="field"><label>Contact person</label><input value={f.contact} onChange={(e) => set("contact", e.target.value)} /></div>
+        <div className="field"><label>Phone</label><input value={f.phone} onChange={(e) => set("phone", e.target.value)} /></div>
+      </div>
+      <div className="field"><label>Email</label><input type="email" value={f.email} onChange={(e) => set("email", e.target.value)} /></div>
+      <div className="field"><label>Address</label><input value={f.address} onChange={(e) => set("address", e.target.value)} /></div>
+      <div className="field"><label>Notes</label><textarea value={f.notes} onChange={(e) => set("notes", e.target.value)} /></div>
+    </Modal>
   );
 }
