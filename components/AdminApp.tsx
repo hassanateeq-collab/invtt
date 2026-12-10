@@ -135,11 +135,17 @@ function WarehouseTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged:
     try { const r = await itemDelete(i.id); flash(r === "archived" ? "Item archived" : "Item deleted"); await onChanged(); }
     catch (e) { alert(e instanceof Error ? e.message : "Failed"); }
   }
+  function exportCsv() {
+    const out: (string | number | null)[][] = [["SKU", "Item", "Company", "Category", "Packaging", "Weight", "Unit price", "In WH", "Stock value"]];
+    rows.forEach((i) => out.push([i.sku, i.name, i.company, i.category, i.packaging, i.pack_size, i.unit_price, i.wh_qty, i.wh_value]));
+    csvDownload(`warehouse-stock-${new Date().toISOString().slice(0, 10)}.csv`, out);
+  }
   return (
     <>
       <div className="toolbar">
         <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items…" /></div>
         <div className="spacer" />
+        <button className="btn sec" onClick={exportCsv}><Download size={15} /> Download CSV</button>
         <button className="btn" onClick={() => setAddNew(true)}><Plus size={15} /> Add item</button>
       </div>
       <div className="panel">
