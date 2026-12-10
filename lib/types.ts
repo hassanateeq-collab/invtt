@@ -7,6 +7,15 @@ export interface Profile {
   branch: string | null;
 }
 
+export interface UserRow {
+  id: string;
+  email: string | null;
+  full_name: string | null;
+  role: Role;
+  branch: string | null;
+  created_at: string;
+}
+
 export interface Location {
   code: string;
   name: string;

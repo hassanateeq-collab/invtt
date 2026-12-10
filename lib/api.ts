@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -85,3 +85,13 @@ export const dispatchCreate = (p_branch: string, lines: { item_id: string; qty: 
 export const dispatchSend = (p_dispatch: string, note: string | null) =>
   rpc<string>("dispatch_send", { p_dispatch, p_note: note });
 export const dispatchReceive = (p_dispatch: string) => rpc<void>("dispatch_receive", { p_dispatch });
+
+// ---- Users (admin) ---------------------------------------------------------
+export async function fetchUsers(): Promise<UserRow[]> {
+  const { data, error } = await supabase.from("v_users").select("*").order("role").order("branch");
+  if (error) throw new Error(error.message);
+  return (data ?? []) as UserRow[];
+}
+export const userCreate = (p: Record<string, unknown>) => rpc<string>("user_create", { p });
+export const userUpdate = (p_id: string, p: Record<string, unknown>) => rpc<void>("user_update", { p_id, p });
+export const userSetPassword = (p_id: string, p_password: string) => rpc<void>("user_set_password", { p_id, p_password });

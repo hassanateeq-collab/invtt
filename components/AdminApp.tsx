@@ -3,15 +3,17 @@ import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   Boxes, LogOut, LayoutDashboard, Warehouse, ClipboardList, Building2, FileText,
   Search, Plus, PackagePlus, Pencil, SlidersHorizontal, Check, X, Send, Truck, Download, RefreshCw,
+  Users, KeyRound, UserPlus,
 } from "lucide-react";
-import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow } from "@/lib/types";
+import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow } from "@/lib/types";
 import {
-  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports,
+  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers,
   itemUpsert, receive, whAdjust, requisitionDecide, dispatchCreate, dispatchSend, signOut,
+  userCreate, userUpdate, userSetPassword,
 } from "@/lib/api";
 import { money, num, cx, fmtDate, Modal, Pill, inputCls, btnPrimary, btnGhost, csvDownload } from "@/lib/ui";
 
-type Tab = "dashboard" | "warehouse" | "requisitions" | "branches" | "dispatches" | "reports";
+type Tab = "dashboard" | "warehouse" | "requisitions" | "branches" | "dispatches" | "reports" | "users";
 
 export function AdminApp({ profile }: { profile: Profile }) {
   const [tab, setTab] = useState<Tab>("warehouse");
@@ -21,14 +23,15 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const [reqs, setReqs] = useState<Requisition[]>([]);
   const [dispatches, setDispatches] = useState<Dispatch[]>([]);
   const [reports, setReports] = useState<ReportRow[]>([]);
+  const [users, setUsers] = useState<UserRow[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, i, s, r, d, rp] = await Promise.all([
-      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(),
+    const [l, i, s, r, d, rp, u] = await Promise.all([
+      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(),
     ]);
-    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp);
+    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u);
   }, []);
   useEffect(() => { refresh().catch((e) => flash(e.message)); }, [refresh]);
 
@@ -39,6 +42,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
     ["branches", "Branch stock", <Building2 size={16} key="b" />],
     ["dispatches", "Dispatches", <Truck size={16} key="t" />],
     ["reports", "Reports", <FileText size={16} key="f" />],
+    ["users", "Users", <Users size={16} key="u" />],
   ];
   const pendingReqs = reqs.filter((r) => r.status === "Pending").length;
 
@@ -79,6 +83,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
         {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
         {tab === "dispatches" && <DispatchesTab dispatches={dispatches} onChanged={refresh} flash={flash} />}
         {tab === "reports" && <ReportsTab reports={reports} />}
+        {tab === "users" && <UsersTab users={users} locations={locations} onChanged={refresh} flash={flash} />}
       </main>
 
       {toast && <div className="fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-xl bg-stone-900 px-4 py-2.5 text-sm text-white shadow-lg">{toast}</div>}
@@ -444,6 +449,109 @@ function ReportsTab({ reports }: { reports: ReportRow[] }) {
         ))}
       </div>
     </div>
+  );
+}
+
+// ---- Users -----------------------------------------------------------------
+function UsersTab({ users, locations, onChanged, flash }: {
+  users: UserRow[]; locations: Location[]; onChanged: () => Promise<void>; flash: (m: string) => void;
+}) {
+  const branches = locations.filter((l) => !l.is_warehouse);
+  const [add, setAdd] = useState(false);
+  const [edit, setEdit] = useState<UserRow | null>(null);
+  const [pwFor, setPwFor] = useState<UserRow | null>(null);
+  const branchName = (c: string | null) => c ?? "—";
+  return (
+    <div>
+      <div className="mb-3 flex items-center justify-between">
+        <p className="text-sm text-stone-500">{users.length} user{users.length === 1 ? "" : "s"}</p>
+        <button onClick={() => setAdd(true)} className={btnPrimary}><UserPlus size={15} /> Add user</button>
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white">
+        {users.map((u) => (
+          <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 px-4 py-3 last:border-0">
+            <div className="min-w-0">
+              <span className="font-medium text-stone-900">{u.full_name ?? u.email}</span>
+              <span className="ml-2 text-xs text-stone-400">{u.email}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {u.role === "admin" ? <Pill tone="blue">Admin</Pill> : <Pill tone="stone">Branch · {branchName(u.branch)}</Pill>}
+              <button onClick={() => setEdit(u)} className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-stone-600 ring-1 ring-stone-300 hover:bg-stone-50"><Pencil size={13} /></button>
+              <button onClick={() => setPwFor(u)} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-stone-600 ring-1 ring-stone-300 hover:bg-stone-50"><KeyRound size={13} /> Password</button>
+            </div>
+          </div>
+        ))}
+      </div>
+      {add && <UserModal branches={branches} onClose={() => setAdd(false)} onSaved={async (m) => { setAdd(false); flash(m); await onChanged(); }} />}
+      {edit && <UserModal user={edit} branches={branches} onClose={() => setEdit(null)} onSaved={async (m) => { setEdit(null); flash(m); await onChanged(); }} />}
+      {pwFor && <PasswordModal user={pwFor} onClose={() => setPwFor(null)} onSaved={async (m) => { setPwFor(null); flash(m); await onChanged(); }} />}
+    </div>
+  );
+}
+
+function UserModal({ user, branches, onClose, onSaved }: {
+  user?: UserRow; branches: Location[]; onClose: () => void; onSaved: (m: string) => void;
+}) {
+  const [f, setF] = useState({
+    full_name: user?.full_name ?? "", email: user?.email ?? "", password: "",
+    role: user?.role ?? "branch", branch: user?.branch ?? branches[0]?.code ?? "",
+  });
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
+  async function save() {
+    setBusy(true);
+    try {
+      if (user) {
+        await userUpdate(user.id, { full_name: f.full_name.trim(), role: f.role, branch: f.role === "branch" ? f.branch : null });
+        onSaved("User updated");
+      } else {
+        await userCreate({ email: f.email.trim(), password: f.password, full_name: f.full_name.trim(), role: f.role, branch: f.role === "branch" ? f.branch : null });
+        onSaved("User created");
+      }
+    } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
+  }
+  return (
+    <Modal title={user ? "Edit user" : "Add user"} onClose={onClose}>
+      <div className="space-y-2.5">
+        <input placeholder="Full name" value={f.full_name} onChange={(e) => set("full_name", e.target.value)} className={inputCls} />
+        {!user && <>
+          <input type="email" placeholder="Email" value={f.email} onChange={(e) => set("email", e.target.value)} className={inputCls} />
+          <input type="text" placeholder="Password (min 6)" value={f.password} onChange={(e) => set("password", e.target.value)} className={inputCls} />
+        </>}
+        {user && <p className="text-xs text-stone-400">{f.email}</p>}
+        <div className="flex gap-2">
+          <select value={f.role} onChange={(e) => set("role", e.target.value)} className={inputCls}>
+            <option value="branch">Branch manager</option>
+            <option value="admin">Admin</option>
+          </select>
+          {f.role === "branch" && (
+            <select value={f.branch} onChange={(e) => set("branch", e.target.value)} className={inputCls}>
+              {branches.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}
+            </select>
+          )}
+        </div>
+        <button onClick={save} disabled={busy || (!user && (!f.email.trim() || f.password.length < 6)) || (f.role === "branch" && !f.branch)} className={btnPrimary + " w-full"}>
+          {user ? "Save changes" : "Create user"}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function PasswordModal({ user, onClose, onSaved }: { user: UserRow; onClose: () => void; onSaved: (m: string) => void }) {
+  const [pw, setPw] = useState(""); const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true);
+    try { await userSetPassword(user.id, pw); onSaved("Password updated"); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
+  }
+  return (
+    <Modal title={`Reset password — ${user.full_name ?? user.email}`} onClose={onClose}>
+      <div className="space-y-2.5">
+        <input type="text" placeholder="New password (min 6)" value={pw} onChange={(e) => setPw(e.target.value)} className={inputCls} />
+        <button onClick={save} disabled={busy || pw.length < 6} className={btnPrimary + " w-full"}><KeyRound size={15} /> Set password</button>
+      </div>
+    </Modal>
   );
 }
 
