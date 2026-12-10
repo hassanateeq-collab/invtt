@@ -2,20 +2,20 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
-  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock,
+  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays,
 } from "lucide-react";
-import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow } from "@/lib/types";
+import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow } from "@/lib/types";
 import {
-  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet,
+  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave,
   itemUpsert, itemDelete, itemsImport, receive, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
-type Tab = "dashboard" | "warehouse" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "users" | "vendors" | "settings";
+type Tab = "dashboard" | "warehouse" | "whdaily" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "users" | "vendors" | "settings";
 const TITLES: Record<Tab, string> = {
-  dashboard: "Dashboard", warehouse: "Warehouse stock", receive: "Receive stock", reports: "Reports",
+  dashboard: "Dashboard", warehouse: "Warehouse stock", whdaily: "Warehouse daily inventory", receive: "Receive stock", reports: "Reports",
   requisitions: "Requisitions", branches: "Branch stock", dispatches: "Dispatches", usage: "Branch usage report",
   users: "Users", vendors: "Vendors", settings: "Settings · Categories & Packaging",
 };
@@ -55,6 +55,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
     { group: "Overview", items: [{ key: "dashboard", label: "Dashboard", icon: <LayoutDashboard size={18} /> }] },
     { group: "Warehouse", items: [
       { key: "warehouse", label: "Warehouse stock", icon: <Warehouse size={18} /> },
+      { key: "whdaily", label: "Daily inventory", icon: <CalendarDays size={18} /> },
       { key: "receive", label: "Receive", icon: <PackagePlus size={18} /> },
       { key: "reports", label: "Reports", icon: <FileText size={18} /> },
     ] },
@@ -78,6 +79,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       topRight={<div className="spacer-top wh-pill"><span className="d" /> Main Warehouse</div>}>
       {tab === "dashboard" && <Dashboard items={items} reqs={reqs} dispatches={dispatches} />}
       {tab === "warehouse" && <WarehouseTab items={items} options={options} onChanged={refresh} flash={flash} />}
+      {tab === "whdaily" && <WhDailyTab flash={flash} />}
       {tab === "receive" && <ReceiveTab items={items} reports={reports} onChanged={refresh} flash={flash} />}
       {tab === "reports" && <ReportsTab reports={reports} />}
       {tab === "requisitions" && <RequisitionsTab reqs={reqs} />}
@@ -562,6 +564,96 @@ function ReportsTab({ reports }: { reports: ReportRow[] }) {
         </div>
       </div>
     </>
+  );
+}
+
+// ---- Warehouse daily inventory (ledger) ------------------------------------
+function WhDailyTab({ flash }: { flash: (m: string) => void }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(today);
+  const [rows, setRows] = useState<WhLedgerRow[]>([]);
+  const [q, setQ] = useState("");
+  const [counts, setCounts] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const single = from === to;
+
+  const load = useCallback(async () => {
+    try { const r = await fetchWhLedger(from, to); setRows(r); setCounts({}); }
+    catch (e) { flash(e instanceof Error ? e.message : "Failed"); }
+  }, [from, to, flash]);
+  useEffect(() => { load(); }, [load]);
+
+  const view = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    const list = s ? rows.filter((r) => (r.name + " " + r.sku + " " + (r.category ?? "")).toLowerCase().includes(s)) : rows;
+    return [...list].sort((a, b) => {
+      const ca = a.category ?? "￿", cb = b.category ?? "￿";
+      return ca === cb ? a.name.localeCompare(b.name) : ca.localeCompare(cb);
+    });
+  }, [rows, q]);
+  const cval = (r: WhLedgerRow) => counts[r.item_id] ?? String(r.closing_entered ?? r.closing_sys);
+  const setC = (id: string, v: string) => setCounts((s) => ({ ...s, [id]: v }));
+
+  async function save() {
+    const lines = view.map((r) => ({ item_id: r.item_id, qty: Number(cval(r)) || 0 }));
+    setBusy(true);
+    try { await whClosingSave(from, lines); flash(`Closing saved for ${from}`); await load(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
+  }
+  function exportCsv() {
+    const out: (string | number | null)[][] = [["SKU", "Item", "Category", "Opening", "Received", "Sent", "Closing", "Usage"]];
+    view.forEach((r) => out.push([r.sku, r.name, r.category, r.opening, r.received, r.sent, r.closing_entered ?? r.closing_sys, r.usage]));
+    csvDownload(`warehouse-ledger-${from}_to_${to}.csv`, out);
+  }
+
+  return (
+    <div className="usage-report">
+      <div className="print-head">
+        <h2>Hamsun Supply — Warehouse Daily Inventory</h2>
+        <div className="sub">{single ? `Day: ${from}` : `${from} to ${to}`}</div>
+      </div>
+      <div className="hint no-print">Opening carries from the previous day&apos;s closing. <b>Received</b> and <b>Sent</b> are that period&apos;s receipts and dispatches. On a single day you can type the physical <b>Closing</b> count; <b>Usage</b> = Opening + Received − Closing.</div>
+      <div className="toolbar no-print">
+        <div className="field" style={{ marginBottom: 0 }}><label style={{ fontSize: 11 }}>From</label>
+          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid var(--line)" }} /></div>
+        <div className="field" style={{ marginBottom: 0 }}><label style={{ fontSize: 11 }}>To</label>
+          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid var(--line)" }} /></div>
+        <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items…" /></div>
+        <div className="spacer" />
+        <button className="btn sec" onClick={exportCsv}><Download size={14} /> CSV</button>
+        <button className="btn sec" onClick={() => window.print()}><Printer size={15} /> Print / PDF</button>
+        {single && <button className="btn" disabled={busy} onClick={save}><Check size={15} /> Save closing</button>}
+      </div>
+      <div className="panel">
+        <div className="tablewrap" style={{ maxHeight: "70vh" }}>
+          <table>
+            <thead><tr>
+              <th>SKU</th><th>Item</th><th>Category</th>
+              <th className="num">Opening</th><th className="num">Received</th><th className="num">Sent</th>
+              <th className="num">{single ? "Closing (count)" : "Closing"}</th><th className="num">Usage</th>
+            </tr></thead>
+            <tbody>{view.map((r) => {
+              const usageLive = single ? (r.opening + r.received - (Number(cval(r)) || 0)) : r.usage;
+              return (
+                <tr key={r.item_id}>
+                  <td className="mono sub">{r.sku}</td>
+                  <td className="strong">{r.name}</td>
+                  <td className="sub">{r.category ?? "—"}</td>
+                  <td className="num sub">{num(r.opening)}</td>
+                  <td className="num">{num(r.received)}</td>
+                  <td className="num">{num(r.sent)}</td>
+                  <td className="num">{single
+                    ? <input className="qtyinput no-print" type="number" value={cval(r)} onChange={(e) => setC(r.item_id, e.target.value)} />
+                    : num(r.closing_entered ?? r.closing_sys)}</td>
+                  <td className="num strong">{num(usageLive)}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   );
 }
 

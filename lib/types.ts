@@ -46,6 +46,20 @@ export interface BranchInventory {
   branch_inventory_lines: { qty: number; items: { sku: string; name: string } | null }[];
 }
 
+export interface WhLedgerRow {
+  item_id: string;
+  name: string;
+  sku: string;
+  category: string | null;
+  packaging: string | null;
+  opening: number;
+  received: number;
+  sent: number;
+  closing_sys: number;
+  closing_entered: number | null;
+  usage: number;
+}
+
 export interface UsageRow {
   dispatch_id: string;
   dn: string | null;

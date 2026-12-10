@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -159,6 +159,14 @@ export async function fetchConfig(): Promise<Record<string, string>> {
 export const configSet = (key: string, value: string) => rpc<void>("config_set", { p_key: key, p_value: value });
 export const branchInventorySubmit = (lines: { item_id: string; qty: number }[], note: string | null = null) =>
   rpc<string>("branch_inventory_submit", { p_lines: lines, p_note: note });
+export async function fetchWhLedger(from: string, to: string): Promise<WhLedgerRow[]> {
+  const { data, error } = await supabase.rpc("wh_ledger", { p_from: from, p_to: to });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as WhLedgerRow[];
+}
+export const whClosingSave = (date: string, lines: { item_id: string; qty: number }[]) =>
+  rpc<void>("wh_closing_save", { p_date: date, p_lines: lines });
+
 export async function fetchBranchInventory(): Promise<BranchInventory[]> {
   const { data, error } = await supabase.from("branch_inventory")
     .select("*, branch_inventory_lines(qty, items(sku,name))")

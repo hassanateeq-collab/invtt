@@ -41,6 +41,14 @@ export function BranchApp({ profile }: { profile: Profile }) {
   const openReqs = reqs.filter((r) => r.status === "Pending" || r.status === "Accepted").length;
   const tz = cfg.timezone || "Asia/Karachi";
   const today = localToday(tz);
+  const receivedToday = useMemo(() => {
+    const m = new Map<string, number>();
+    dispatches.forEach((d) => {
+      if (d.received_at && d.received_at.slice(0, 10) === today)
+        d.dispatch_lines.forEach((l) => m.set(l.item_id, (m.get(l.item_id) ?? 0) + l.qty));
+    });
+    return m;
+  }, [dispatches, today]);
   const submittedToday = inv.some((i) => i.branch === branch && i.for_date === today);
   const orderWindow = windowOpen(cfg, "req");
   const canOrder = submittedToday && orderWindow;
@@ -62,7 +70,7 @@ export function BranchApp({ profile }: { profile: Profile }) {
     <Shell brandSub={`${branch} branch`} groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? branch} whoSub={profile.email ?? `${branch} manager`} onSignOut={() => signOut()}
       title={TITLES[tab]} topRight={<div className="spacer-top wh-pill"><span className="d" /> {branch}</div>}>
-      {tab === "inventory" && <DailyInventory stock={stock} items={items} inv={inv} branch={branch} today={today} onChanged={refresh} flash={flash} onGoOrder={() => setTab("stock")} canOrder={canOrder} orderReason={orderReason} />}
+      {tab === "inventory" && <DailyInventory stock={stock} items={items} received={receivedToday} inv={inv} branch={branch} today={today} onChanged={refresh} flash={flash} onGoOrder={() => setTab("stock")} canOrder={canOrder} orderReason={orderReason} />}
       {tab === "stock" && <MyStock stock={stock} items={items} canOrder={canOrder} orderReason={orderReason} onChanged={refresh} flash={flash} />}
       {tab === "requisitions" && <MyRequisitions reqs={reqs} onChanged={refresh} flash={flash} />}
       {tab === "incoming" && <Incoming dispatches={dispatches} onChanged={refresh} flash={flash} />}
@@ -71,8 +79,8 @@ export function BranchApp({ profile }: { profile: Profile }) {
   );
 }
 
-function DailyInventory({ stock, items, inv, branch, today, onChanged, flash, onGoOrder, canOrder, orderReason }: {
-  stock: StockRow[]; items: Item[]; inv: BranchInventory[]; branch: string; today: string;
+function DailyInventory({ stock, items, received, inv, branch, today, onChanged, flash, onGoOrder, canOrder, orderReason }: {
+  stock: StockRow[]; items: Item[]; received: Map<string, number>; inv: BranchInventory[]; branch: string; today: string;
   onChanged: () => Promise<void>; flash: (m: string) => void; onGoOrder: () => void; canOrder: boolean; orderReason: string;
 }) {
   const todays = inv.find((i) => i.branch === branch && i.for_date === today);
@@ -110,7 +118,7 @@ function DailyInventory({ stock, items, inv, branch, today, onChanged, flash, on
         <div className="ph"><h3>Branch stock count</h3><span className="sub2">{all.length} items</span></div>
         <div className="tablewrap" style={{ maxHeight: "68vh" }}>
           <table>
-            <thead><tr><th>SKU</th><th>Item</th><th>Category</th><th>Packaging</th><th className="num">On hand</th><th className="num">Counted</th></tr></thead>
+            <thead><tr><th>SKU</th><th>Item</th><th>Category</th><th>Packaging</th><th className="num">Current stock</th><th className="num">Received</th><th className="num">Counted</th></tr></thead>
             <tbody>{rows.map((i) => (
               <tr key={i.id}>
                 <td className="mono sub">{i.sku}</td>
@@ -118,6 +126,7 @@ function DailyInventory({ stock, items, inv, branch, today, onChanged, flash, on
                 <td className="sub">{i.category ?? "—"}</td>
                 <td className="sub">{i.packaging ?? "—"} {i.pack_size ?? ""}</td>
                 <td className="num sub">{num(onHand.get(i.id) ?? 0)}</td>
+                <td className="num sub">{num(received.get(i.id) ?? 0)}</td>
                 <td className="num"><input className="qtyinput" type="number" min="0" value={val(i.id)} onChange={(e) => set(i.id, e.target.value)} /></td>
               </tr>
             ))}</tbody>
