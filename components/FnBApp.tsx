@@ -22,7 +22,11 @@ export function FnBApp({ profile }: { profile: Profile }) {
     const [l, it, r] = await Promise.all([fetchLocations(), fetchItems(), fetchRequisitions()]);
     setLocations(l); setItems(it); setReqs(r);
   }, []);
-  useEffect(() => { refresh().catch((e) => flash(e.message)); }, [refresh]);
+  useEffect(() => {
+    refresh().catch((e) => flash(e.message));
+    const t = setInterval(() => { refresh().catch(() => {}); }, 15000);
+    return () => clearInterval(t);
+  }, [refresh]);
 
   const branches = locations.filter((l) => !l.is_warehouse);
   const openReqs = reqs.filter((r) => r.status === "Pending" || r.status === "Accepted").length;

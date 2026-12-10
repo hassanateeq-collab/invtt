@@ -41,7 +41,11 @@ export function AdminApp({ profile }: { profile: Profile }) {
     ]);
     setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc);
   }, []);
-  useEffect(() => { refresh().catch((e) => flash(e.message)); }, [refresh]);
+  useEffect(() => {
+    refresh().catch((e) => flash(e.message));
+    const t = setInterval(() => { refresh().catch(() => {}); }, 15000);
+    return () => clearInterval(t);
+  }, [refresh]);
 
   const pending = reqs.filter((r) => r.status === "Pending").length;
   const requested = dispatches.filter((d) => d.status === "Requested").length;

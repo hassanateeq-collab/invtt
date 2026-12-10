@@ -19,7 +19,11 @@ export function ReceiverApp({ profile }: { profile: Profile }) {
     const [r, rc] = await Promise.all([fetchRequisitions(), fetchReceivers(branch)]);
     setReqs(r); setReceivers(rc);
   }, [branch]);
-  useEffect(() => { refresh().catch((e) => flash(e.message)); }, [refresh]);
+  useEffect(() => {
+    refresh().catch((e) => flash(e.message));
+    const t = setInterval(() => { refresh().catch(() => {}); }, 15000);
+    return () => clearInterval(t);
+  }, [refresh]);
 
   const toCollect = reqs.filter((r) => r.status === "Accepted");
   const groups: NavGroup[] = [

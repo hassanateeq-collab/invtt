@@ -28,7 +28,11 @@ export function BranchApp({ profile }: { profile: Profile }) {
     const [s, it, r, d] = await Promise.all([fetchStock(branch), fetchItems(), fetchRequisitions(), fetchDispatches()]);
     setStock(s); setItems(it); setReqs(r); setDispatches(d);
   }, [branch]);
-  useEffect(() => { refresh().catch((e) => flash(e.message)); }, [refresh]);
+  useEffect(() => {
+    refresh().catch((e) => flash(e.message));
+    const t = setInterval(() => { refresh().catch(() => {}); }, 15000);
+    return () => clearInterval(t);
+  }, [refresh]);
 
   const incoming = dispatches.filter((d) => d.status === "In transit").length;
   const openReqs = reqs.filter((r) => r.status === "Pending" || r.status === "Accepted").length;
