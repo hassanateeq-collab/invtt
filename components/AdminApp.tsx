@@ -2,21 +2,22 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
-  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus,
+  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal,
 } from "lucide-react";
-import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow } from "@/lib/types";
+import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option } from "@/lib/types";
 import {
-  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers,
+  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions,
   itemUpsert, itemDelete, itemsImport, receive, requisitionDecide, dispatchCreate, dispatchSend, signOut,
-  userCreate, userUpdate, userSetPassword,
+  userCreate, userUpdate, userSetPassword, optionAdd, optionDelete,
 } from "@/lib/api";
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
-type Tab = "dashboard" | "warehouse" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "users";
+type Tab = "dashboard" | "warehouse" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "users" | "settings";
 const TITLES: Record<Tab, string> = {
   dashboard: "Dashboard", warehouse: "Warehouse stock", receive: "Receive stock", reports: "Reports",
   requisitions: "Requisitions", branches: "Branch stock", dispatches: "Dispatches", users: "Users",
+  settings: "Settings · Categories & Packaging",
 };
 
 export function AdminApp({ profile }: { profile: Profile }) {
@@ -28,14 +29,15 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const [dispatches, setDispatches] = useState<Dispatch[]>([]);
   const [reports, setReports] = useState<ReportRow[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
+  const [options, setOptions] = useState<Option[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, i, s, r, d, rp, u] = await Promise.all([
-      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(),
+    const [l, i, s, r, d, rp, u, o] = await Promise.all([
+      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(),
     ]);
-    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u);
+    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o);
   }, []);
   useEffect(() => { refresh().catch((e) => flash(e.message)); }, [refresh]);
 
@@ -53,7 +55,10 @@ export function AdminApp({ profile }: { profile: Profile }) {
       { key: "branches", label: "Branch stock", icon: <Building2 size={18} /> },
       { key: "dispatches", label: "Dispatches", icon: <Truck size={18} />, count: requested },
     ] },
-    { group: "Settings", items: [{ key: "users", label: "Users", icon: <Users size={18} /> }] },
+    { group: "Settings", items: [
+      { key: "users", label: "Users", icon: <Users size={18} /> },
+      { key: "settings", label: "Categories & Packaging", icon: <SlidersHorizontal size={18} /> },
+    ] },
   ];
 
   return (
@@ -62,13 +67,14 @@ export function AdminApp({ profile }: { profile: Profile }) {
       title={TITLES[tab]}
       topRight={<div className="spacer-top wh-pill"><span className="d" /> Main Warehouse</div>}>
       {tab === "dashboard" && <Dashboard items={items} reqs={reqs} dispatches={dispatches} />}
-      {tab === "warehouse" && <WarehouseTab items={items} onChanged={refresh} flash={flash} />}
+      {tab === "warehouse" && <WarehouseTab items={items} options={options} onChanged={refresh} flash={flash} />}
       {tab === "receive" && <ReceiveTab items={items} reports={reports} onChanged={refresh} flash={flash} />}
       {tab === "reports" && <ReportsTab reports={reports} />}
       {tab === "requisitions" && <RequisitionsTab reqs={reqs} onChanged={refresh} flash={flash} />}
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
       {tab === "dispatches" && <DispatchesTab dispatches={dispatches} onChanged={refresh} flash={flash} />}
       {tab === "users" && <UsersTab users={users} locations={locations} onChanged={refresh} flash={flash} />}
+      {tab === "settings" && <SettingsTab options={options} onChanged={refresh} flash={flash} />}
       <Toast msg={toast} />
     </Shell>
   );
@@ -122,7 +128,7 @@ function Dashboard({ items, reqs, dispatches }: { items: ItemWH[]; reqs: Requisi
 }
 
 // ---- Warehouse -------------------------------------------------------------
-function WarehouseTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+function WarehouseTab({ items, options, onChanged, flash }: { items: ItemWH[]; options: Option[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState<ItemWH | null>(null);
   const [addNew, setAddNew] = useState(false);
@@ -183,7 +189,7 @@ function WarehouseTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged:
           </table>
         </div>
       </div>
-      {(addNew || edit) && <ItemModal item={edit} onClose={() => { setAddNew(false); setEdit(null); }} onSaved={async (m) => { setAddNew(false); setEdit(null); flash(m); await onChanged(); }} />}
+      {(addNew || edit) && <ItemModal item={edit} options={options} onClose={() => { setAddNew(false); setEdit(null); }} onSaved={async (m) => { setAddNew(false); setEdit(null); flash(m); await onChanged(); }} />}
       {importing && <ImportModal onClose={() => setImporting(false)} onSaved={async (m) => { setImporting(false); flash(m); await onChanged(); }} />}
     </>
   );
@@ -268,7 +274,9 @@ function ImportModal({ onClose, onSaved }: { onClose: () => void; onSaved: (m: s
   );
 }
 
-function ItemModal({ item, onClose, onSaved }: { item: ItemWH | null; onClose: () => void; onSaved: (m: string) => void }) {
+function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; options: Option[]; onClose: () => void; onSaved: (m: string) => void }) {
+  const cats = options.filter((o) => o.kind === "category").map((o) => o.value);
+  const pkgs = options.filter((o) => o.kind === "packaging").map((o) => o.value);
   const [f, setF] = useState({
     name: item?.name ?? "", company: item?.company ?? "", category: item?.category ?? "",
     packaging: item?.packaging ?? "", pack_size: item?.pack_size ?? "", unit_price: String(item?.unit_price ?? ""),
@@ -291,10 +299,16 @@ function ItemModal({ item, onClose, onSaved }: { item: ItemWH | null; onClose: (
       <div className="field"><label>Item name</label><input value={f.name} onChange={(e) => set("name", e.target.value)} /></div>
       <div className="row2">
         <div className="field"><label>Company / brand</label><input value={f.company} onChange={(e) => set("company", e.target.value)} /></div>
-        <div className="field"><label>Category</label><input value={f.category} onChange={(e) => set("category", e.target.value)} /></div>
+        <div className="field"><label>Category</label>
+          <input list="opt-categories" value={f.category} onChange={(e) => set("category", e.target.value)} placeholder="Pick or type…" />
+          <datalist id="opt-categories">{cats.map((c) => <option key={c} value={c} />)}</datalist>
+        </div>
       </div>
       <div className="row2">
-        <div className="field"><label>Packaging</label><input placeholder="BOX / PCS / KG" value={f.packaging} onChange={(e) => set("packaging", e.target.value)} /></div>
+        <div className="field"><label>Packaging</label>
+          <input list="opt-packaging" placeholder="BOX / PCS / KG" value={f.packaging} onChange={(e) => set("packaging", e.target.value)} />
+          <datalist id="opt-packaging">{pkgs.map((p) => <option key={p} value={p} />)}</datalist>
+        </div>
         <div className="field"><label>Weight / pack size</label><input placeholder="1 KG" value={f.pack_size} onChange={(e) => set("pack_size", e.target.value)} /></div>
       </div>
       <div className="row2">
@@ -572,7 +586,7 @@ function UsersTab({ users, locations, onChanged, flash }: { users: UserRow[]; lo
               <tr key={u.id}>
                 <td className="strong">{u.full_name ?? "—"}</td>
                 <td className="sub">{u.email}</td>
-                <td>{u.role === "admin" ? <Badge tone="indigo">Admin</Badge> : <Badge tone="gray">Branch · {u.branch ?? "—"}</Badge>}</td>
+                <td>{u.role === "admin" ? <Badge tone="indigo">Admin</Badge> : u.role === "fnb" ? <Badge tone="amber">FnB · all branches</Badge> : <Badge tone="gray">Branch · {u.branch ?? "—"}</Badge>}</td>
                 <td className="act">
                   <button className="btn sm sec" onClick={() => setEdit(u)}><Pencil size={13} /></button>{" "}
                   <button className="btn sm sec" onClick={() => setPwFor(u)}><KeyRound size={13} /> Password</button>
@@ -611,7 +625,7 @@ function UserModal({ user, branches, onClose, onSaved }: { user?: UserRow; branc
       </>}
       {user && <div className="sub">{f.email}</div>}
       <div className="row2">
-        <div className="field"><label>Role</label><select value={f.role} onChange={(e) => set("role", e.target.value)}><option value="branch">Branch manager</option><option value="admin">Admin</option></select></div>
+        <div className="field"><label>Role</label><select value={f.role} onChange={(e) => set("role", e.target.value)}><option value="branch">Branch manager</option><option value="fnb">FnB manager (all branches)</option><option value="admin">Admin</option></select></div>
         {f.role === "branch" && <div className="field"><label>Branch</label><select value={f.branch} onChange={(e) => set("branch", e.target.value)}>{branches.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</select></div>}
       </div>
     </Modal>
@@ -626,5 +640,58 @@ function PasswordModal({ user, onClose, onSaved }: { user: UserRow; onClose: () 
       footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy || pw.length < 6} onClick={save}><KeyRound size={15} /> Set password</button></>}>
       <div className="field"><label>New password (min 6)</label><input type="text" value={pw} onChange={(e) => setPw(e.target.value)} /></div>
     </Modal>
+  );
+}
+
+// ---- Settings: categories & packaging --------------------------------------
+function SettingsTab({ options, onChanged, flash }: { options: Option[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+  return (
+    <>
+      <div className="hint">These lists feed the <b>Category</b> and <b>Packaging</b> dropdowns on the item form. Removing one here doesn&apos;t change items that already use it.</div>
+      <div className="grid2">
+        <OptionPanel kind="category" title="Item categories" placeholder="e.g. Dry Spices & Powders" options={options} onChanged={onChanged} flash={flash} />
+        <OptionPanel kind="packaging" title="Packaging / units" placeholder="e.g. BOX, PCS, KG" options={options} onChanged={onChanged} flash={flash} />
+      </div>
+    </>
+  );
+}
+
+function OptionPanel({ kind, title, placeholder, options, onChanged, flash }: {
+  kind: "category" | "packaging"; title: string; placeholder: string; options: Option[]; onChanged: () => Promise<void>; flash: (m: string) => void;
+}) {
+  const [val, setVal] = useState(""); const [busy, setBusy] = useState(false);
+  const rows = options.filter((o) => o.kind === kind);
+  async function add() {
+    const v = val.trim(); if (!v) return;
+    setBusy(true);
+    try { await optionAdd(kind, v); setVal(""); flash(`Added "${v}"`); await onChanged(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
+  }
+  async function del(o: Option) {
+    if (!confirm(`Remove "${o.value}" from the list? Items already using it keep the value.`)) return;
+    try { await optionDelete(o.id); flash("Removed"); await onChanged(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); }
+  }
+  return (
+    <div className="panel">
+      <div className="ph"><h3>{title}</h3><span className="sub2">{rows.length} option{rows.length === 1 ? "" : "s"}</span></div>
+      <div style={{ display: "flex", gap: 8, padding: "12px 14px" }}>
+        <input className="qtyinput" style={{ flex: 1, width: "auto", textAlign: "left" }} value={val} placeholder={placeholder}
+          onChange={(e) => setVal(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }} />
+        <button className="btn" disabled={busy || !val.trim()} onClick={add}><Plus size={15} /> Add</button>
+      </div>
+      <div className="tablewrap" style={{ maxHeight: 420 }}>
+        {rows.length === 0 ? <div className="empty">Nothing yet.</div> : (
+          <table>
+            <tbody>{rows.map((o) => (
+              <tr key={o.id}>
+                <td className="strong">{o.value}</td>
+                <td className="act"><button className="btn sm danger" onClick={() => del(o)}><Trash2 size={13} /></button></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </div>
+    </div>
   );
 }

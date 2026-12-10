@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -76,8 +76,8 @@ export const issue = (p_item: string, p_qty: number, p_note: string | null) =>
   rpc<string>("issue", { p_item, p_qty, p_note });
 export const branchCount = (p_item: string, p_new_qty: number) =>
   rpc<string>("branch_count", { p_item, p_new_qty });
-export const requisitionCreate = (lines: { item_id: string; qty: number }[], note: string | null) =>
-  rpc<string>("requisition_create", { p_lines: lines, p_note: note });
+export const requisitionCreate = (lines: { item_id: string; qty: number }[], note: string | null, branch: string | null = null) =>
+  rpc<string>("requisition_create", { p_lines: lines, p_note: note, p_branch: branch });
 export const requisitionDecide = (p_req: string, p_action: "accept" | "reject", p_reason: string | null) =>
   rpc<void>("requisition_decide", { p_req, p_action, p_reason });
 export const requisitionCollect = (p_req: string, lines: { item_id: string; qty: number }[]) =>
@@ -97,3 +97,13 @@ export async function fetchUsers(): Promise<UserRow[]> {
 export const userCreate = (p: Record<string, unknown>) => rpc<string>("user_create", { p });
 export const userUpdate = (p_id: string, p: Record<string, unknown>) => rpc<void>("user_update", { p_id, p });
 export const userSetPassword = (p_id: string, p_password: string) => rpc<void>("user_set_password", { p_id, p_password });
+
+// ---- Options (categories / packaging) --------------------------------------
+export async function fetchOptions(): Promise<Option[]> {
+  const { data, error } = await supabase.from("options").select("*").order("kind").order("value");
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Option[];
+}
+export const optionAdd = (kind: "category" | "packaging", value: string) =>
+  rpc<string>("option_add", { p_kind: kind, p_value: value });
+export const optionDelete = (id: string) => rpc<void>("option_delete", { p_id: id });

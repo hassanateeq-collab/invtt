@@ -1,4 +1,10 @@
-export type Role = "admin" | "branch";
+export type Role = "admin" | "branch" | "fnb";
+
+export interface Option {
+  id: string;
+  kind: "category" | "packaging";
+  value: string;
+}
 
 export interface Profile {
   id: string;

@@ -6,6 +6,7 @@ import type { Profile } from "@/lib/types";
 import { Login } from "@/components/Login";
 import { AdminApp } from "@/components/AdminApp";
 import { BranchApp } from "@/components/BranchApp";
+import { FnBApp } from "@/components/FnBApp";
 
 export default function Page() {
   const [ready, setReady] = useState(false);
@@ -45,5 +46,7 @@ export default function Page() {
     );
   }
 
-  return profile.role === "admin" ? <AdminApp profile={profile} /> : <BranchApp profile={profile} />;
+  if (profile.role === "admin") return <AdminApp profile={profile} />;
+  if (profile.role === "fnb") return <FnBApp profile={profile} />;
+  return <BranchApp profile={profile} />;
 }
