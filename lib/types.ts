@@ -36,6 +36,24 @@ export interface Receiver {
   name: string;
 }
 
+export interface UsageRow {
+  dispatch_id: string;
+  dn: string | null;
+  ref: string;
+  branch: string;
+  status: string;
+  received_by: string | null;
+  ts: string;
+  item_id: string;
+  item_name: string;
+  sku: string;
+  category: string | null;
+  packaging: string | null;
+  qty: number;
+  unit_price: number;
+  value: number;
+}
+
 export interface Profile {
   id: string;
   full_name: string | null;

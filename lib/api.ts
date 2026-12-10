@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -139,3 +139,11 @@ export const receiverAdd = (branch: string, name: string) => rpc<string>("receiv
 export const receiverDelete = (id: string) => rpc<void>("receiver_delete", { p_id: id });
 export const receiverCheckout = (req: string, receiver: string, lines: { item_id: string; qty: number }[]) =>
   rpc<string>("receiver_checkout", { p_req: req, p_receiver: receiver, p_lines: lines });
+
+// ---- Branch usage report ---------------------------------------------------
+export async function fetchDispatchUsage(): Promise<UsageRow[]> {
+  const { data, error } = await supabase.from("v_dispatch_usage").select("*")
+    .order("ts", { ascending: false }).limit(5000);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as UsageRow[];
+}

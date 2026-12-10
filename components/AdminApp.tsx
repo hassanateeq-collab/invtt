@@ -2,21 +2,21 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
-  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store,
+  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer,
 } from "lucide-react";
-import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver } from "@/lib/types";
+import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow } from "@/lib/types";
 import {
-  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers,
+  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage,
   itemUpsert, itemDelete, itemsImport, receive, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
-type Tab = "dashboard" | "warehouse" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "users" | "vendors" | "settings";
+type Tab = "dashboard" | "warehouse" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "users" | "vendors" | "settings";
 const TITLES: Record<Tab, string> = {
   dashboard: "Dashboard", warehouse: "Warehouse stock", receive: "Receive stock", reports: "Reports",
-  requisitions: "Requisitions", branches: "Branch stock", dispatches: "Dispatches", users: "Users",
+  requisitions: "Requisitions", branches: "Branch stock", dispatches: "Dispatches", usage: "Branch usage report", users: "Users",
   vendors: "Vendors", settings: "Settings · Categories & Packaging",
 };
 
@@ -32,14 +32,15 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const [options, setOptions] = useState<Option[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [receivers, setReceivers] = useState<Receiver[]>([]);
+  const [usage, setUsage] = useState<UsageRow[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, i, s, r, d, rp, u, o, v, rc] = await Promise.all([
-      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(),
+    const [l, i, s, r, d, rp, u, o, v, rc, ug] = await Promise.all([
+      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(),
     ]);
-    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc);
+    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug);
   }, []);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -60,6 +61,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       { key: "requisitions", label: "Requisitions", icon: <ClipboardList size={18} />, count: pending, warn: true },
       { key: "branches", label: "Branch stock", icon: <Building2 size={18} /> },
       { key: "dispatches", label: "Dispatches", icon: <Truck size={18} />, count: requested },
+      { key: "usage", label: "Usage", icon: <TrendingUp size={18} /> },
     ] },
     { group: "Settings", items: [
       { key: "users", label: "Users", icon: <Users size={18} /> },
@@ -80,6 +82,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "requisitions" && <RequisitionsTab reqs={reqs} />}
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
       {tab === "dispatches" && <DispatchesTab dispatches={dispatches} onChanged={refresh} flash={flash} />}
+      {tab === "usage" && <UsageTab usage={usage} locations={locations} />}
       {tab === "users" && <UsersTab users={users} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "vendors" && <VendorsTab vendors={vendors} onChanged={refresh} flash={flash} />}
       {tab === "settings" && <SettingsTab options={options} locations={locations} receivers={receivers} onChanged={refresh} flash={flash} />}
@@ -558,6 +561,138 @@ function ReportsTab({ reports }: { reports: ReportRow[] }) {
         </div>
       </div>
     </>
+  );
+}
+
+// ---- Branch usage report ---------------------------------------------------
+function UsageTab({ usage, locations }: { usage: UsageRow[]; locations: Location[] }) {
+  const branches = locations.filter((l) => !l.is_warehouse);
+  const today = new Date().toISOString().slice(0, 10);
+  const monthAgo = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const [from, setFrom] = useState(monthAgo);
+  const [to, setTo] = useState(today);
+  const [branch, setBranch] = useState("ALL");
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [pick, setPick] = useState(false);
+  const [q, setQ] = useState("");
+
+  const items = useMemo(() => {
+    const m = new Map<string, string>();
+    usage.forEach((u) => m.set(u.item_id, u.item_name));
+    return [...m.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [usage]);
+
+  const rows = useMemo(() => usage.filter((r) => {
+    const d = r.ts.slice(0, 10);
+    if (from && d < from) return false;
+    if (to && d > to) return false;
+    if (branch !== "ALL" && r.branch !== branch) return false;
+    if (sel.size > 0 && !sel.has(r.item_id)) return false;
+    return true;
+  }), [usage, from, to, branch, sel]);
+
+  const orders = new Set(rows.map((r) => r.dispatch_id)).size;
+  const totalQty = rows.reduce((s, r) => s + r.qty, 0);
+  const totalValue = rows.reduce((s, r) => s + r.value, 0);
+  const byItem = useMemo(() => {
+    const m = new Map<string, { name: string; qty: number; value: number }>();
+    rows.forEach((r) => {
+      const e = m.get(r.item_id) ?? { name: r.item_name, qty: 0, value: 0 };
+      e.qty += r.qty; e.value += r.value; m.set(r.item_id, e);
+    });
+    return [...m.values()].sort((a, b) => b.value - a.value);
+  }, [rows]);
+
+  const toggle = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const picked = items.filter((i) => q.trim() ? i.name.toLowerCase().includes(q.trim().toLowerCase()) : true);
+
+  function exportCsv() {
+    const out: (string | number | null)[][] = [["Date", "Branch", "DN", "Item", "SKU", "Qty", "Unit price", "Value"]];
+    rows.forEach((r) => out.push([fmtDate(r.ts), r.branch, r.dn ?? r.ref, r.item_name, r.sku, r.qty, r.unit_price, r.value]));
+    csvDownload(`branch-usage-${from}_to_${to}.csv`, out);
+  }
+
+  return (
+    <div className="usage-report">
+      <div className="print-head">
+        <h2>Hamsun Supply — Branch Usage Report</h2>
+        <div className="sub">{branch === "ALL" ? "All branches" : branch} · {from} to {to}{sel.size > 0 ? ` · ${sel.size} item(s)` : " · all items"}</div>
+      </div>
+
+      <div className="toolbar no-print">
+        <div className="field" style={{ marginBottom: 0 }}><label style={{ fontSize: 11 }}>From</label>
+          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid var(--line)" }} /></div>
+        <div className="field" style={{ marginBottom: 0 }}><label style={{ fontSize: 11 }}>To</label>
+          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid var(--line)" }} /></div>
+        <div className="field" style={{ marginBottom: 0 }}><label style={{ fontSize: 11 }}>Branch</label>
+          <select value={branch} onChange={(e) => setBranch(e.target.value)} style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid var(--line)", fontWeight: 600 }}>
+            <option value="ALL">All branches</option>
+            {branches.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}
+          </select></div>
+        <div className="field" style={{ marginBottom: 0, position: "relative" }}><label style={{ fontSize: 11 }}>Items</label>
+          <button className="btn sec" onClick={() => setPick((p) => !p)}>{sel.size === 0 ? "All items" : `${sel.size} selected`}</button>
+          {pick && (
+            <div className="bellpop" style={{ top: 64, left: 0, width: 300 }}>
+              <div style={{ padding: 10 }}><div className="search" style={{ width: "100%" }}><Search size={14} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find item…" /></div></div>
+              <div style={{ maxHeight: 240, overflow: "auto" }}>
+                {sel.size > 0 && <button className="bellitem" onClick={() => setSel(new Set())}><div className="t">Clear selection (show all)</div></button>}
+                {picked.map((i) => (
+                  <label key={i.id} className="bellitem" style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
+                    <input type="checkbox" checked={sel.has(i.id)} onChange={() => toggle(i.id)} />
+                    <span className="t" style={{ fontWeight: 500 }}>{i.name}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="spacer" />
+        <button className="btn sec no-print" onClick={exportCsv}><Download size={14} /> CSV</button>
+        <button className="btn no-print" onClick={() => window.print()}><Printer size={15} /> Print / PDF</button>
+      </div>
+
+      <div className="kpis" style={{ gridTemplateColumns: "repeat(3,1fr)", marginBottom: 14 }}>
+        <div className="kpi"><div className="lab">Total orders</div><div className="val">{orders}</div></div>
+        <div className="kpi"><div className="lab">Total quantity</div><div className="val">{num(totalQty)}</div></div>
+        <div className="kpi"><div className="lab">Amount used</div><div className="val">{money(totalValue)}</div></div>
+      </div>
+
+      <div className="panel">
+        <div className="ph"><h3>By item</h3><span className="sub2">{byItem.length} item(s)</span></div>
+        <div className="tablewrap">
+          {byItem.length === 0 ? <div className="empty">No dispatches match these filters.</div> : (
+            <table>
+              <thead><tr><th>Item</th><th className="num">Qty dispatched</th><th className="num">Amount</th></tr></thead>
+              <tbody>{byItem.map((b) => (
+                <tr key={b.name}><td className="strong">{b.name}</td><td className="num">{num(b.qty)}</td><td className="num">{money(b.value)}</td></tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="ph"><h3>Dispatch detail</h3><span className="sub2">{rows.length} line(s)</span></div>
+        <div className="tablewrap">
+          {rows.length === 0 ? <div className="empty">Nothing in range.</div> : (
+            <table>
+              <thead><tr><th>Date</th><th>Branch</th><th>DN</th><th>Item</th><th className="num">Qty</th><th className="num">Unit price</th><th className="num">Value</th></tr></thead>
+              <tbody>{rows.map((r, i) => (
+                <tr key={r.dispatch_id + r.item_id + i}>
+                  <td className="sub">{fmtDate(r.ts)}</td>
+                  <td>{r.branch}</td>
+                  <td className="sub">{r.dn ?? r.ref}</td>
+                  <td className="strong">{r.item_name}</td>
+                  <td className="num">{num(r.qty)}</td>
+                  <td className="num">{money(r.unit_price)}</td>
+                  <td className="num">{money(r.value)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
