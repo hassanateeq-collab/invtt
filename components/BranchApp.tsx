@@ -62,7 +62,7 @@ export function BranchApp({ profile }: { profile: Profile }) {
     <Shell brandSub={`${branch} branch`} groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? branch} whoSub={profile.email ?? `${branch} manager`} onSignOut={() => signOut()}
       title={TITLES[tab]} topRight={<div className="spacer-top wh-pill"><span className="d" /> {branch}</div>}>
-      {tab === "inventory" && <DailyInventory stock={stock} inv={inv} branch={branch} today={today} onChanged={refresh} flash={flash} onGoOrder={() => setTab("stock")} canOrder={canOrder} orderReason={orderReason} />}
+      {tab === "inventory" && <DailyInventory stock={stock} items={items} inv={inv} branch={branch} today={today} onChanged={refresh} flash={flash} onGoOrder={() => setTab("stock")} canOrder={canOrder} orderReason={orderReason} />}
       {tab === "stock" && <MyStock stock={stock} items={items} canOrder={canOrder} orderReason={orderReason} onChanged={refresh} flash={flash} />}
       {tab === "requisitions" && <MyRequisitions reqs={reqs} onChanged={refresh} flash={flash} />}
       {tab === "incoming" && <Incoming dispatches={dispatches} onChanged={refresh} flash={flash} />}
@@ -71,49 +71,58 @@ export function BranchApp({ profile }: { profile: Profile }) {
   );
 }
 
-function DailyInventory({ stock, inv, branch, today, onChanged, flash, onGoOrder, canOrder, orderReason }: {
-  stock: StockRow[]; inv: BranchInventory[]; branch: string; today: string;
+function DailyInventory({ stock, items, inv, branch, today, onChanged, flash, onGoOrder, canOrder, orderReason }: {
+  stock: StockRow[]; items: Item[]; inv: BranchInventory[]; branch: string; today: string;
   onChanged: () => Promise<void>; flash: (m: string) => void; onGoOrder: () => void; canOrder: boolean; orderReason: string;
 }) {
   const todays = inv.find((i) => i.branch === branch && i.for_date === today);
-  const rows = useMemo(() => [...stock].sort((a, b) => a.name.localeCompare(b.name)), [stock]);
-  const [counts, setCounts] = useState<Record<string, string>>(() => Object.fromEntries(stock.map((s) => [s.item_id, String(s.qty)])));
+  const onHand = useMemo(() => { const m = new Map<string, number>(); stock.forEach((s) => m.set(s.item_id, s.qty)); return m; }, [stock]);
+  const [q, setQ] = useState("");
+  const all = useMemo(() => [...items].sort((a, b) => {
+    const ca = a.category ?? "￿", cb = b.category ?? "￿";
+    return ca === cb ? a.name.localeCompare(b.name) : ca.localeCompare(cb);
+  }), [items]);
+  const rows = useMemo(() => { const s = q.trim().toLowerCase(); return s ? all.filter((i) => (i.name + " " + i.sku + " " + (i.category ?? "")).toLowerCase().includes(s)) : all; }, [all, q]);
+  const [counts, setCounts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const val = (id: string) => counts[id] ?? String(onHand.get(id) ?? 0);
   const set = (id: string, v: string) => setCounts((s) => ({ ...s, [id]: v }));
   async function submit() {
-    const lines = rows.map((r) => ({ item_id: r.item_id, qty: Number(counts[r.item_id] ?? 0) || 0 }));
+    const lines = all.map((i) => ({ item_id: i.id, qty: Number(val(i.id)) || 0 }));
     setBusy(true);
     try { const d = await branchInventorySubmit(lines, null); flash(`Inventory submitted for ${d}`); await onChanged(); }
     catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
   }
   return (
     <>
-      <div className="hint">Count what you currently have in the branch and submit it. This is required before you can place today&apos;s requisition — Head office (Preha &amp; Altamash) can see it.</div>
+      <div className="hint">Count every item (same list as the main warehouse) and submit. Required before you can place today&apos;s requisition — Head office can see it.</div>
       {todays && <div className="panel" style={{ marginBottom: 14 }}><div className="ph"><h3>Submitted for {today}</h3><Badge tone="green">Done · {todays.submitted_by ?? ""}</Badge></div>
         <div style={{ padding: "12px 18px" }}>
           <div className="sub" style={{ marginBottom: 8 }}>You can re-submit to correct it. {canOrder ? "You can now place a requisition." : orderReason}</div>
           {canOrder && <button className="btn" onClick={onGoOrder}><Send size={15} /> Go to Request stock</button>}
         </div></div>}
-      <div className="panel">
-        <div className="ph"><h3>Branch stock count</h3><span className="sub2">{rows.length} items</span></div>
-        <div className="tablewrap" style={{ maxHeight: "60vh" }}>
-          {rows.length === 0 ? <div className="empty">No stock on record yet — you can still submit an empty inventory to unlock ordering.</div> : (
-            <table>
-              <thead><tr><th>Item</th><th className="num">System</th><th className="num">Counted</th></tr></thead>
-              <tbody>{rows.map((r) => (
-                <tr key={r.item_id}>
-                  <td className="strong">{r.name}<div className="sub">{r.sku}</div></td>
-                  <td className="num sub">{num(r.qty)}</td>
-                  <td className="num"><input className="qtyinput" type="number" min="0" value={counts[r.item_id] ?? ""} onChange={(e) => set(r.item_id, e.target.value)} /></td>
-                </tr>
-              ))}</tbody>
-            </table>
-          )}
-        </div>
-      </div>
-      <div className="toolbar" style={{ marginTop: 14 }}>
+      <div className="toolbar">
+        <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items…" /></div>
         <div className="spacer" />
         <button className="btn" disabled={busy} onClick={submit}><ClipboardCheck size={15} /> {todays ? "Re-submit inventory" : "Submit inventory"}</button>
+      </div>
+      <div className="panel">
+        <div className="ph"><h3>Branch stock count</h3><span className="sub2">{all.length} items</span></div>
+        <div className="tablewrap" style={{ maxHeight: "68vh" }}>
+          <table>
+            <thead><tr><th>SKU</th><th>Item</th><th>Category</th><th>Packaging</th><th className="num">On hand</th><th className="num">Counted</th></tr></thead>
+            <tbody>{rows.map((i) => (
+              <tr key={i.id}>
+                <td className="mono sub">{i.sku}</td>
+                <td className="strong">{i.name}{i.company ? <div className="sub">{i.company}</div> : null}</td>
+                <td className="sub">{i.category ?? "—"}</td>
+                <td className="sub">{i.packaging ?? "—"} {i.pack_size ?? ""}</td>
+                <td className="num sub">{num(onHand.get(i.id) ?? 0)}</td>
+                <td className="num"><input className="qtyinput" type="number" min="0" value={val(i.id)} onChange={(e) => set(i.id, e.target.value)} /></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
       </div>
     </>
   );

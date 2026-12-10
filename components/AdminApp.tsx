@@ -2,22 +2,22 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
-  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, ClipboardCheck, Clock,
+  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock,
 } from "lucide-react";
-import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, BranchInventory } from "@/lib/types";
+import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow } from "@/lib/types";
 import {
-  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, fetchBranchInventory, configSet,
+  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet,
   itemUpsert, itemDelete, itemsImport, receive, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
-type Tab = "dashboard" | "warehouse" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "inventory" | "users" | "vendors" | "settings";
+type Tab = "dashboard" | "warehouse" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "users" | "vendors" | "settings";
 const TITLES: Record<Tab, string> = {
   dashboard: "Dashboard", warehouse: "Warehouse stock", receive: "Receive stock", reports: "Reports",
   requisitions: "Requisitions", branches: "Branch stock", dispatches: "Dispatches", usage: "Branch usage report",
-  inventory: "Branch daily inventory", users: "Users", vendors: "Vendors", settings: "Settings · Categories & Packaging",
+  users: "Users", vendors: "Vendors", settings: "Settings · Categories & Packaging",
 };
 
 export function AdminApp({ profile }: { profile: Profile }) {
@@ -33,16 +33,15 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [receivers, setReceivers] = useState<Receiver[]>([]);
   const [usage, setUsage] = useState<UsageRow[]>([]);
-  const [branchInv, setBranchInv] = useState<BranchInventory[]>([]);
   const [cfg, setCfg] = useState<Record<string, string>>({});
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, i, s, r, d, rp, u, o, v, rc, ug, bi, c] = await Promise.all([
-      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchBranchInventory(), fetchConfig(),
+    const [l, i, s, r, d, rp, u, o, v, rc, ug, c] = await Promise.all([
+      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchConfig(),
     ]);
-    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug); setBranchInv(bi); setCfg(c);
+    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug); setCfg(c);
   }, []);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -63,7 +62,6 @@ export function AdminApp({ profile }: { profile: Profile }) {
       { key: "requisitions", label: "Requisitions", icon: <ClipboardList size={18} />, count: pending, warn: true },
       { key: "branches", label: "Branch stock", icon: <Building2 size={18} /> },
       { key: "dispatches", label: "Dispatches", icon: <Truck size={18} />, count: requested },
-      { key: "inventory", label: "Branch inventory", icon: <ClipboardCheck size={18} /> },
       { key: "usage", label: "Usage", icon: <TrendingUp size={18} /> },
     ] },
     { group: "Settings", items: [
@@ -86,7 +84,6 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
       {tab === "dispatches" && <DispatchesTab dispatches={dispatches} onChanged={refresh} flash={flash} />}
       {tab === "usage" && <UsageTab usage={usage} locations={locations} />}
-      {tab === "inventory" && <BranchInventoryTab inv={branchInv} locations={locations} />}
       {tab === "users" && <UsersTab users={users} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "vendors" && <VendorsTab vendors={vendors} onChanged={refresh} flash={flash} />}
       {tab === "settings" && <SettingsTab options={options} locations={locations} receivers={receivers} cfg={cfg} onChanged={refresh} flash={flash} />}
@@ -564,64 +561,6 @@ function ReportsTab({ reports }: { reports: ReportRow[] }) {
           )}
         </div>
       </div>
-    </>
-  );
-}
-
-// ---- Branch daily inventory (admin view) -----------------------------------
-function BranchInventoryTab({ inv, locations }: { inv: BranchInventory[]; locations: Location[] }) {
-  const branches = locations.filter((l) => !l.is_warehouse);
-  const dates = [...new Set(inv.map((i) => i.for_date))].sort().reverse();
-  const [date, setDate] = useState(dates[0] ?? new Date().toISOString().slice(0, 10));
-  const [open, setOpen] = useState<string | null>(null);
-  const forDate = inv.filter((i) => i.for_date === date);
-  const byBranch = new Map(forDate.map((i) => [i.branch, i]));
-  return (
-    <>
-      <div className="hint">What each branch counted before ordering. A green tick means they submitted for the selected day.</div>
-      <div className="toolbar">
-        <div className="field" style={{ marginBottom: 0 }}><label style={{ fontSize: 11 }}>Date</label>
-          <select value={date} onChange={(e) => setDate(e.target.value)} style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid var(--line)", fontWeight: 600 }}>
-            {(dates.length ? dates : [date]).map((d) => <option key={d} value={d}>{d}</option>)}
-          </select></div>
-      </div>
-      <div className="panel">
-        <div className="tablewrap">
-          <table>
-            <thead><tr><th>Branch</th><th>Status</th><th>Submitted by</th><th>When</th><th className="num">Items</th><th className="num"></th></tr></thead>
-            <tbody>{branches.map((b) => {
-              const rec = byBranch.get(b.code);
-              return (
-                <tr key={b.code}>
-                  <td className="strong">{b.name}</td>
-                  <td>{rec ? <Badge tone="green">Submitted</Badge> : <Badge tone="red">Not submitted</Badge>}</td>
-                  <td className="sub">{rec?.submitted_by ?? "—"}</td>
-                  <td className="sub">{rec ? fmtDate(rec.submitted_at) : "—"}</td>
-                  <td className="num">{rec ? rec.branch_inventory_lines.length : "—"}</td>
-                  <td className="act">{rec && <button className="btn sm sec" onClick={() => setOpen(open === rec.id ? null : rec.id)}>{open === rec.id ? "Hide" : "View"}</button>}</td>
-                </tr>
-              );
-            })}</tbody>
-          </table>
-        </div>
-      </div>
-      {open && (() => {
-        const rec = forDate.find((i) => i.id === open);
-        if (!rec) return null;
-        return (
-          <div className="panel">
-            <div className="ph"><h3>{rec.branch} · {rec.for_date}</h3><span className="sub2">{rec.branch_inventory_lines.length} items</span></div>
-            <div className="tablewrap" style={{ maxHeight: "60vh" }}>
-              <table>
-                <thead><tr><th>Item</th><th className="num">Counted</th></tr></thead>
-                <tbody>{rec.branch_inventory_lines.map((l, i) => (
-                  <tr key={i}><td className="strong">{l.items?.name}<div className="sub">{l.items?.sku}</div></td><td className="num">{num(l.qty)}</td></tr>
-                ))}</tbody>
-              </table>
-            </div>
-          </div>
-        );
-      })()}
     </>
   );
 }
