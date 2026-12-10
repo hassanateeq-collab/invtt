@@ -154,15 +154,16 @@ function WarehouseTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged:
         <div className="tablewrap">
           <table>
             <thead><tr>
-              <th>SKU</th><th>Item</th><th>Packaging</th><th className="num">Unit price</th>
+              <th>SKU</th><th>Item</th><th>Category</th><th>Packaging</th><th className="num">Unit price</th>
               <th className="num">In WH</th><th className="num">Value</th><th>Status</th><th className="num">Actions</th>
             </tr></thead>
             <tbody>
-              {rows.length === 0 ? <tr><td colSpan={8}><div className="empty">No items.</div></td></tr> :
+              {rows.length === 0 ? <tr><td colSpan={9}><div className="empty">No items.</div></td></tr> :
                 rows.map((i) => (
                   <tr key={i.id}>
                     <td className="mono sub">{i.sku}</td>
                     <td className="strong">{i.name}{i.company ? <div className="sub">{i.company}</div> : null}</td>
+                    <td className="sub">{i.category ?? "—"}</td>
                     <td className="sub">{i.packaging ?? "—"} {i.pack_size ?? ""}</td>
                     <td className="num">{money(i.unit_price)}</td>
                     <td className="num"><span className={"stockcell" + (i.low ? " low" : i.wh_qty === 0 ? " zero" : "")}>{num(i.wh_qty)}</span></td>
