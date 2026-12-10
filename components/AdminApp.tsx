@@ -11,7 +11,7 @@ import {
   itemUpsert, itemDelete, itemsImport, receive, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
-import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline } from "@/lib/ui";
+import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday } from "@/lib/ui";
 import type { Notification } from "@/lib/types";
 import { Shell, type NavGroup } from "@/components/Shell";
 
@@ -112,7 +112,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       topRight={<><div className="spacer-top" />{bell}<div className="wh-pill"><span className="d" /> Main Warehouse</div></>}>
       {tab === "dashboard" && <Dashboard items={items} reqs={reqs} dispatches={dispatches} />}
       {tab === "warehouse" && <WarehouseTab items={items} options={options} onChanged={refresh} flash={flash} />}
-      {tab === "whdaily" && <WhDailyTab flash={flash} />}
+      {tab === "whdaily" && <WhDailyTab flash={flash} tz={cfg.timezone || "Asia/Karachi"} />}
       {tab === "receive" && <ReceiveTab items={items} reports={reports} onChanged={refresh} flash={flash} />}
       {tab === "reports" && <ReportsTab reports={reports} />}
       {tab === "requisitions" && <RequisitionsTab reqs={reqs} dispatches={dispatches} onChanged={refresh} flash={flash} />}
@@ -616,8 +616,8 @@ function ReportsTab({ reports }: { reports: ReportRow[] }) {
 }
 
 // ---- Warehouse daily inventory (ledger) ------------------------------------
-function WhDailyTab({ flash }: { flash: (m: string) => void }) {
-  const today = new Date().toISOString().slice(0, 10);
+function WhDailyTab({ flash, tz }: { flash: (m: string) => void; tz: string }) {
+  const today = localToday(tz);
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
   const [rows, setRows] = useState<WhLedgerRow[]>([]);
