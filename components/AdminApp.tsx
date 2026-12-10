@@ -270,8 +270,8 @@ function ImportModal({ onClose, onSaved }: { onClose: () => void; onSaved: (m: s
 function ItemModal({ item, onClose, onSaved }: { item: ItemWH | null; onClose: () => void; onSaved: (m: string) => void }) {
   const [f, setF] = useState({
     name: item?.name ?? "", company: item?.company ?? "", category: item?.category ?? "",
-    packaging: item?.packaging ?? "", pack_size: item?.pack_size ?? "",
-    unit_price: String(item?.unit_price ?? ""), branch_reorder: String(item?.branch_reorder ?? ""), wh_buffer: String(item?.wh_buffer ?? ""),
+    packaging: item?.packaging ?? "", pack_size: item?.pack_size ?? "", unit_price: String(item?.unit_price ?? ""),
+    wh_qty: String(item?.wh_qty ?? ""),
   });
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
@@ -279,8 +279,8 @@ function ItemModal({ item, onClose, onSaved }: { item: ItemWH | null; onClose: (
     setBusy(true);
     try {
       await itemUpsert({ id: item?.id, name: f.name.trim(), company: f.company.trim() || null, category: f.category.trim() || null,
-        packaging: f.packaging.trim() || null, pack_size: f.pack_size.trim() || null,
-        unit_price: Number(f.unit_price) || 0, branch_reorder: Number(f.branch_reorder) || 0, wh_buffer: Number(f.wh_buffer) || 0 });
+        packaging: f.packaging.trim() || null, pack_size: f.pack_size.trim() || null, unit_price: Number(f.unit_price) || 0,
+        wh_qty: f.wh_qty === "" ? null : Number(f.wh_qty) || 0 });
       onSaved(item ? "Item updated" : "Item added");
     } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
   }
@@ -294,12 +294,11 @@ function ItemModal({ item, onClose, onSaved }: { item: ItemWH | null; onClose: (
       </div>
       <div className="row2">
         <div className="field"><label>Packaging</label><input placeholder="BOX / PCS / KG" value={f.packaging} onChange={(e) => set("packaging", e.target.value)} /></div>
-        <div className="field"><label>Pack size</label><input placeholder="1 KG" value={f.pack_size} onChange={(e) => set("pack_size", e.target.value)} /></div>
+        <div className="field"><label>Weight / pack size</label><input placeholder="1 KG" value={f.pack_size} onChange={(e) => set("pack_size", e.target.value)} /></div>
       </div>
-      <div className="row3">
+      <div className="row2">
         <div className="field"><label>Unit price</label><input type="number" value={f.unit_price} onChange={(e) => set("unit_price", e.target.value)} /></div>
-        <div className="field"><label>Branch reorder</label><input type="number" value={f.branch_reorder} onChange={(e) => set("branch_reorder", e.target.value)} /></div>
-        <div className="field"><label>WH buffer</label><input type="number" value={f.wh_buffer} onChange={(e) => set("wh_buffer", e.target.value)} /></div>
+        <div className="field"><label>Warehouse stock</label><input type="number" value={f.wh_qty} onChange={(e) => set("wh_qty", e.target.value)} placeholder="0" /></div>
       </div>
     </Modal>
   );
