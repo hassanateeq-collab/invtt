@@ -19,7 +19,8 @@ export function Shell({ brandSub, groups, active, onNav, whoName, whoSub, onSign
   children: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
-  const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({});
+  const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(groups.map((g) => [g.group, true])));
   const toggleGroup = (g: string) => setClosedGroups((s) => ({ ...s, [g]: !s[g] }));
   const initials = whoName.split(" ").map((s) => s[0]).join("").slice(0, 2).toUpperCase() || "U";
   return (
