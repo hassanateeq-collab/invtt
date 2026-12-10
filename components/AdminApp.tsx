@@ -2,12 +2,12 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
-  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound,
+  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2,
 } from "lucide-react";
 import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers,
-  itemUpsert, receive, whAdjust, requisitionDecide, dispatchCreate, dispatchSend, signOut,
+  itemUpsert, itemDelete, receive, whAdjust, requisitionDecide, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword,
 } from "@/lib/api";
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload } from "@/lib/ui";
@@ -130,6 +130,11 @@ function WarehouseTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged:
     const s = q.trim().toLowerCase();
     return s ? items.filter((i) => (i.name + " " + i.sku + " " + (i.company ?? "")).toLowerCase().includes(s)) : items;
   }, [items, q]);
+  async function del(i: ItemWH) {
+    if (!confirm(`Delete "${i.name}"? If it has stock history it will be archived (hidden) instead of erased.`)) return;
+    try { const r = await itemDelete(i.id); flash(r === "archived" ? "Item archived" : "Item deleted"); await onChanged(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); }
+  }
   return (
     <>
       <div className="toolbar">
@@ -158,7 +163,8 @@ function WarehouseTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged:
                     <td className="act">
                       <button className="btn sm" onClick={() => setRec(i)}>Receive</button>{" "}
                       <button className="btn sm sec" onClick={() => setAdj(i)}>Adjust</button>{" "}
-                      <button className="btn sm sec" onClick={() => setEdit(i)}><Pencil size={13} /></button>
+                      <button className="btn sm sec" onClick={() => setEdit(i)}><Pencil size={13} /></button>{" "}
+                      <button className="btn sm danger" onClick={() => del(i)}><Trash2 size={13} /></button>
                     </td>
                   </tr>
                 ))}
