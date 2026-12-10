@@ -1,5 +1,5 @@
 "use client";
-import { LogOut, PanelLeft } from "lucide-react";
+import { LogOut, PanelLeft, ChevronDown } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cx } from "@/lib/ui";
 
@@ -19,6 +19,8 @@ export function Shell({ brandSub, groups, active, onNav, whoName, whoSub, onSign
   children: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
+  const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({});
+  const toggleGroup = (g: string) => setClosedGroups((s) => ({ ...s, [g]: !s[g] }));
   const initials = whoName.split(" ").map((s) => s[0]).join("").slice(0, 2).toUpperCase() || "U";
   return (
     <div className={cx("app", collapsed && "collapsed")}>
@@ -31,17 +33,25 @@ export function Shell({ brandSub, groups, active, onNav, whoName, whoSub, onSign
           <div className="name">Hamsun Supply<span>{brandSub}</span></div>
         </div>
         <nav id="navHost">
-          {groups.map((g) => (
-            <div key={g.group}>
-              <div className="navgrp">{g.group}</div>
-              {g.items.map((it) => (
-                <button key={it.key} className={cx("navitem", active === it.key && "active")} onClick={() => onNav(it.key)} title={it.label}>
-                  {it.icon}<span>{it.label}</span>
-                  {typeof it.count === "number" && it.count > 0 && <span className={cx("count", it.warn && "warn")}>{it.count}</span>}
+          {groups.map((g) => {
+            const closed = !!closedGroups[g.group];
+            const hasActive = g.items.some((it) => it.key === active);
+            return (
+              <div key={g.group} className={cx("navsec", closed && "closed")}>
+                <button type="button" className="navgrp" onClick={() => toggleGroup(g.group)} aria-expanded={!closed}>
+                  <span>{g.group}</span>
+                  {hasActive && closed && <span className="navgrp-dot" />}
+                  <ChevronDown size={14} className="navgrp-chev" />
                 </button>
-              ))}
-            </div>
-          ))}
+                {(!closed || collapsed) && g.items.map((it) => (
+                  <button key={it.key} className={cx("navitem", active === it.key && "active")} onClick={() => onNav(it.key)} title={it.label}>
+                    {it.icon}<span>{it.label}</span>
+                    {typeof it.count === "number" && it.count > 0 && <span className={cx("count", it.warn && "warn")}>{it.count}</span>}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
         </nav>
         <div className="foot">
           <div className="avatar">{initials}</div>

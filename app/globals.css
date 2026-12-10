@@ -23,7 +23,12 @@ a{color:inherit;text-decoration:none;}
 .brand .name{font-weight:700;font-size:15px;letter-spacing:-.01em;}
 .brand .name span{color:var(--mut2);font-weight:500;font-size:11px;display:block;margin-top:-2px;}
 #navHost{flex:1;overflow:auto;}
-.navgrp{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--mut2);padding:13px 12px 5px;}
+.navgrp{display:flex;align-items:center;gap:6px;width:100%;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--mut2);padding:13px 12px 5px;background:none;border:none;cursor:pointer;font-family:inherit;font-weight:600;text-align:left;}
+.navgrp:hover{color:var(--mut);}
+.navgrp>span:first-child{flex:1;}
+.navgrp-chev{transition:transform .18s ease;flex:none;opacity:.7;}
+.navsec.closed .navgrp-chev{transform:rotate(-90deg);}
+.navgrp-dot{width:6px;height:6px;border-radius:50%;background:var(--brand);flex:none;}
 .navitem{display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:8px;color:var(--mut);font-weight:500;cursor:pointer;transition:.12s;width:100%;text-align:left;background:none;border:none;font-size:14px;font-family:inherit;}
 .navitem svg{width:18px;height:18px;flex:none;}
 .navitem:hover{background:var(--line2);color:var(--ink);}
