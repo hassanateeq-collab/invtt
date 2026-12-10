@@ -21,7 +21,7 @@ export function ReceiverApp({ profile }: { profile: Profile }) {
   }, [branch]);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
-    const t = setInterval(() => { refresh().catch(() => {}); }, 15000);
+    const t = setInterval(() => { refresh().catch(() => {}); }, 2000);
     return () => clearInterval(t);
   }, [refresh]);
 
