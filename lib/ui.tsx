@@ -21,6 +21,14 @@ export function localHM(tz: string) {
   try { return new Date().toLocaleTimeString("en-GB", { timeZone: tz, hour12: false }).slice(0, 5); }
   catch { return new Date().toTimeString().slice(0, 5); }
 }
+// "11:00" -> "11:00 am", "13:00" -> "1:00 pm"
+export function fmt12(hhmm: string | undefined, fallback = "") {
+  const s = hhmm || fallback; const m = /^(\d{1,2}):(\d{2})/.exec(s);
+  if (!m) return s;
+  let h = Number(m[1]); const mm = m[2]; const ap = h >= 12 ? "pm" : "am";
+  h = h % 12; if (h === 0) h = 12;
+  return `${h}:${mm} ${ap}`;
+}
 // kind: 'req' | 'dispatch'
 export function windowOpen(cfg: Record<string, string>, kind: "req" | "dispatch") {
   if (cfg.enforce_windows !== "true") return true;

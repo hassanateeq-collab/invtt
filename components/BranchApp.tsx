@@ -7,7 +7,7 @@ import {
   requisitionCreate, dispatchReceive, signOut,
   fetchConfig, fetchBranchInventory, branchInventorySubmit,
 } from "@/lib/api";
-import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline } from "@/lib/ui";
+import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12 } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "inventory" | "stock" | "requisitions" | "incoming";
@@ -56,7 +56,7 @@ export function BranchApp({ profile }: { profile: Profile }) {
   const orderReason = (needInv && !submittedToday)
     ? "Submit today's inventory first, then you can place a requisition."
     : !orderWindow
-      ? `Ordering opens ${cfg.req_open ?? "11:00"}–${cfg.req_close ?? "12:00"} (${tz}).`
+      ? `Ordering opens ${fmt12(cfg.req_open, "11:00")}–${fmt12(cfg.req_close, "12:00")} (${tz}).`
       : "";
   const groups: NavGroup[] = [
     { group: branch + " branch", items: [

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, useCallback } from "react";
 import { Send, ClipboardList, Search } from "lucide-react";
 import type { Profile, Location, Item, Requisition, BranchInventory } from "@/lib/types";
 import { fetchLocations, fetchItems, fetchRequisitions, requisitionCreate, signOut, fetchConfig, fetchBranchInventory } from "@/lib/api";
-import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline } from "@/lib/ui";
+import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12 } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "order" | "requisitions";
@@ -65,7 +65,7 @@ function OrderTab({ branches, items, cfg, inv, onChanged, flash }: {
   const orderWindow = windowOpen(cfg, "req");
   const canOrder = (!needInv || submitted) && orderWindow;
   const reason = (needInv && !submitted) ? `${branch} hasn't submitted today's inventory yet — ordering is blocked until they do.`
-    : !orderWindow ? `Ordering opens ${cfg.req_open ?? "11:00"}–${cfg.req_close ?? "12:00"} (${tz}).` : "";
+    : !orderWindow ? `Ordering opens ${fmt12(cfg.req_open, "11:00")}–${fmt12(cfg.req_close, "12:00")} (${tz}).` : "";
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
     return (s ? items.filter((i) => (i.name + " " + (i.category ?? "")).toLowerCase().includes(s)) : items).slice(0, 120);
