@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -126,3 +126,16 @@ export async function fetchNotifications(): Promise<Notification[]> {
   return (data ?? []) as Notification[];
 }
 export const notificationsMarkSeen = () => rpc<void>("notifications_mark_seen", {});
+
+// ---- Receivers (per-branch names + checkout) -------------------------------
+export async function fetchReceivers(branch?: string): Promise<Receiver[]> {
+  let q = supabase.from("receivers").select("*").order("name");
+  if (branch) q = q.eq("branch", branch);
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Receiver[];
+}
+export const receiverAdd = (branch: string, name: string) => rpc<string>("receiver_add", { p_branch: branch, p_name: name });
+export const receiverDelete = (id: string) => rpc<void>("receiver_delete", { p_id: id });
+export const receiverCheckout = (req: string, receiver: string, lines: { item_id: string; qty: number }[]) =>
+  rpc<string>("receiver_checkout", { p_req: req, p_receiver: receiver, p_lines: lines });

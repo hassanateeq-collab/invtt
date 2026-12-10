@@ -4,11 +4,11 @@ import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
   Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store,
 } from "lucide-react";
-import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor } from "@/lib/types";
+import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver } from "@/lib/types";
 import {
-  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors,
+  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers,
   itemUpsert, itemDelete, itemsImport, receive, dispatchCreate, dispatchSend, signOut,
-  userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete,
+  userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
@@ -31,14 +31,15 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [options, setOptions] = useState<Option[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [receivers, setReceivers] = useState<Receiver[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, i, s, r, d, rp, u, o, v] = await Promise.all([
-      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(),
+    const [l, i, s, r, d, rp, u, o, v, rc] = await Promise.all([
+      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(),
     ]);
-    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v);
+    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc);
   }, []);
   useEffect(() => { refresh().catch((e) => flash(e.message)); }, [refresh]);
 
@@ -77,7 +78,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "dispatches" && <DispatchesTab dispatches={dispatches} onChanged={refresh} flash={flash} />}
       {tab === "users" && <UsersTab users={users} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "vendors" && <VendorsTab vendors={vendors} onChanged={refresh} flash={flash} />}
-      {tab === "settings" && <SettingsTab options={options} onChanged={refresh} flash={flash} />}
+      {tab === "settings" && <SettingsTab options={options} locations={locations} receivers={receivers} onChanged={refresh} flash={flash} />}
       <Toast msg={toast} />
     </Shell>
   );
@@ -510,7 +511,7 @@ function DispatchesTab({ dispatches, onChanged, flash }: { dispatches: Dispatch[
       {dispatches.map((d) => (
         <div className="panel" key={d.id}>
           <div className="ph">
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}><h3>{d.ref}</h3><span className="sub2">→ {d.to_branch} {d.dn ? `· ${d.dn}` : ""}</span></div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}><h3>{d.dn ?? d.ref}</h3><span className="sub2">→ {d.to_branch}{d.received_by ? ` · collected by ${d.received_by}` : ""}</span></div>
             <Badge tone={dispTone(d.status) as "amber"}>{d.status}</Badge>
           </div>
           <div style={{ padding: "12px 18px" }}>
@@ -642,8 +643,10 @@ function PasswordModal({ user, onClose, onSaved }: { user: UserRow; onClose: () 
   );
 }
 
-// ---- Settings: categories & packaging --------------------------------------
-function SettingsTab({ options, onChanged, flash }: { options: Option[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+// ---- Settings: categories & packaging + receiver names ---------------------
+function SettingsTab({ options, locations, receivers, onChanged, flash }: {
+  options: Option[]; locations: Location[]; receivers: Receiver[]; onChanged: () => Promise<void>; flash: (m: string) => void;
+}) {
   return (
     <>
       <div className="hint">These lists feed the <b>Category</b> and <b>Packaging</b> dropdowns on the item form. Removing one here doesn&apos;t change items that already use it.</div>
@@ -651,7 +654,53 @@ function SettingsTab({ options, onChanged, flash }: { options: Option[]; onChang
         <OptionPanel kind="category" title="Item categories" placeholder="e.g. Dry Spices & Powders" options={options} onChanged={onChanged} flash={flash} />
         <OptionPanel kind="packaging" title="Packaging / units" placeholder="e.g. BOX, PCS, KG" options={options} onChanged={onChanged} flash={flash} />
       </div>
+      <div className="hint" style={{ marginTop: 14 }}>Receiver names per branch — these appear in the dropdown when a branch receiver checks in at the warehouse.</div>
+      <ReceiverNamesPanel locations={locations} receivers={receivers} onChanged={onChanged} flash={flash} />
     </>
+  );
+}
+
+function ReceiverNamesPanel({ locations, receivers, onChanged, flash }: {
+  locations: Location[]; receivers: Receiver[]; onChanged: () => Promise<void>; flash: (m: string) => void;
+}) {
+  const branches = locations.filter((l) => !l.is_warehouse);
+  const [branch, setBranch] = useState(branches[0]?.code ?? "");
+  const [name, setName] = useState(""); const [busy, setBusy] = useState(false);
+  useEffect(() => { if (!branch && branches[0]) setBranch(branches[0].code); }, [branches, branch]);
+  const rows = receivers.filter((r) => r.branch === branch);
+  async function add() {
+    const v = name.trim(); if (!v || !branch) return;
+    setBusy(true);
+    try { await receiverAdd(branch, v); setName(""); flash(`Added ${v} to ${branch}`); await onChanged(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
+  }
+  async function del(r: Receiver) {
+    if (!confirm(`Remove receiver "${r.name}" from ${r.branch}?`)) return;
+    try { await receiverDelete(r.id); flash("Removed"); await onChanged(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); }
+  }
+  return (
+    <div className="panel">
+      <div className="ph"><h3>Receiver names</h3><span className="sub2">{receivers.length} total</span></div>
+      <div style={{ display: "flex", gap: 8, padding: "12px 14px", flexWrap: "wrap" }}>
+        <select value={branch} onChange={(e) => setBranch(e.target.value)} style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid var(--line)", fontWeight: 600 }}>
+          {branches.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}
+        </select>
+        <input className="qtyinput" style={{ flex: 1, width: "auto", minWidth: 180, textAlign: "left" }} value={name} placeholder="Receiver full name"
+          onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }} />
+        <button className="btn" disabled={busy || !name.trim()} onClick={add}><Plus size={15} /> Add</button>
+      </div>
+      <div className="tablewrap" style={{ maxHeight: 320 }}>
+        {rows.length === 0 ? <div className="empty">No receivers for {branch} yet.</div> : (
+          <table><tbody>{rows.map((r) => (
+            <tr key={r.id}>
+              <td className="strong">{r.name}</td>
+              <td className="act"><button className="btn sm danger" onClick={() => del(r)}><Trash2 size={13} /></button></td>
+            </tr>
+          ))}</tbody></table>
+        )}
+      </div>
+    </div>
   );
 }
 

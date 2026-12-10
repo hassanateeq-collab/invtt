@@ -30,6 +30,12 @@ export interface Vendor {
   created_at: string;
 }
 
+export interface Receiver {
+  id: string;
+  branch: string;
+  name: string;
+}
+
 export interface Profile {
   id: string;
   full_name: string | null;
@@ -136,6 +142,8 @@ export interface Dispatch {
   to_branch: string;
   note: string | null;
   status: DispatchStatus;
+  received_by: string | null;
+  requisition_id: string | null;
   created_at: string;
   dispatched_at: string | null;
   received_at: string | null;
