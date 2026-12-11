@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { Send, ClipboardList, Search } from "lucide-react";
-import type { Profile, Location, Item, Requisition, BranchInventory } from "@/lib/types";
-import { fetchLocations, fetchItems, fetchRequisitions, requisitionCreate, signOut, fetchConfig, fetchBranchInventory } from "@/lib/api";
-import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12 } from "@/lib/ui";
+import type { Profile, Location, Item, Requisition, BranchInventory, Notification } from "@/lib/types";
+import { fetchLocations, fetchItems, fetchRequisitions, requisitionCreate, signOut, fetchConfig, fetchBranchInventory, fetchNotifications, notificationsMarkSeen } from "@/lib/api";
+import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12, NotifBell } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "order" | "requisitions";
@@ -17,12 +17,13 @@ export function FnBApp({ profile }: { profile: Profile }) {
   const [reqs, setReqs] = useState<Requisition[]>([]);
   const [cfg, setCfg] = useState<Record<string, string>>({});
   const [inv, setInv] = useState<BranchInventory[]>([]);
+  const [notifs, setNotifs] = useState<Notification[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, it, r, c, bi] = await Promise.all([fetchLocations(), fetchItems(), fetchRequisitions(), fetchConfig(), fetchBranchInventory()]);
-    setLocations(l); setItems(it); setReqs(r); setCfg(c); setInv(bi);
+    const [l, it, r, c, bi, n] = await Promise.all([fetchLocations(), fetchItems(), fetchRequisitions(), fetchConfig(), fetchBranchInventory(), fetchNotifications()]);
+    setLocations(l); setItems(it); setReqs(r); setCfg(c); setInv(bi); setNotifs(n);
   }, []);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -42,7 +43,7 @@ export function FnBApp({ profile }: { profile: Profile }) {
   return (
     <Shell brandSub="FnB · All branches" groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? "FnB"} whoSub={profile.email ?? "FnB manager"} onSignOut={() => signOut()}
-      title={TITLES[tab]} topRight={<div className="spacer-top wh-pill"><span className="d" /> FnB · all branches</div>}>
+      title={TITLES[tab]} topRight={<><div className="spacer-top" /><NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }} onItemClick={() => setTab("requisitions")} /><div className="wh-pill"><span className="d" /> FnB · all branches</div></>}>
       {tab === "order" && <OrderTab branches={branches} items={items} cfg={cfg} inv={inv} onChanged={refresh} flash={flash} />}
       {tab === "requisitions" && <ReqList reqs={reqs} />}
       <Toast msg={toast} />

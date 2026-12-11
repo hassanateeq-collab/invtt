@@ -1,13 +1,14 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { Package, ClipboardList, Inbox, Search, Send, Check, ClipboardCheck } from "lucide-react";
-import type { Profile, StockRow, Requisition, Dispatch, Item, BranchInventory } from "@/lib/types";
+import type { Profile, StockRow, Requisition, Dispatch, Item, BranchInventory, Notification } from "@/lib/types";
 import {
   fetchStock, fetchItems, fetchRequisitions, fetchDispatches, issue, branchCount,
   requisitionCreate, dispatchReceive, signOut,
   fetchConfig, fetchBranchInventory, branchInventorySubmit,
+  fetchNotifications, notificationsMarkSeen,
 } from "@/lib/api";
-import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12 } from "@/lib/ui";
+import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12, NotifBell } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "inventory" | "stock" | "requisitions" | "incoming";
@@ -24,12 +25,13 @@ export function BranchApp({ profile }: { profile: Profile }) {
   const [dispatches, setDispatches] = useState<Dispatch[]>([]);
   const [cfg, setCfg] = useState<Record<string, string>>({});
   const [inv, setInv] = useState<BranchInventory[]>([]);
+  const [notifs, setNotifs] = useState<Notification[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [s, it, r, d, c, bi] = await Promise.all([fetchStock(branch), fetchItems(), fetchRequisitions(), fetchDispatches(), fetchConfig(), fetchBranchInventory()]);
-    setStock(s); setItems(it); setReqs(r); setDispatches(d); setCfg(c); setInv(bi);
+    const [s, it, r, d, c, bi, n] = await Promise.all([fetchStock(branch), fetchItems(), fetchRequisitions(), fetchDispatches(), fetchConfig(), fetchBranchInventory(), fetchNotifications()]);
+    setStock(s); setItems(it); setReqs(r); setDispatches(d); setCfg(c); setInv(bi); setNotifs(n);
   }, [branch]);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -70,7 +72,7 @@ export function BranchApp({ profile }: { profile: Profile }) {
   return (
     <Shell brandSub={`${branch} branch`} groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? branch} whoSub={profile.email ?? `${branch} manager`} onSignOut={() => signOut()}
-      title={TITLES[tab]} topRight={<div className="spacer-top wh-pill"><span className="d" /> {branch}</div>}>
+      title={TITLES[tab]} topRight={<><div className="spacer-top" /><NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }} onItemClick={() => setTab("requisitions")} /><div className="wh-pill"><span className="d" /> {branch}</div></>}>
       {tab === "inventory" && <DailyInventory stock={stock} items={items} received={receivedToday} inv={inv} branch={branch} today={today} onChanged={refresh} flash={flash} onGoOrder={() => setTab("stock")} canOrder={canOrder} orderReason={orderReason} />}
       {tab === "stock" && <MyStock stock={stock} items={items} canOrder={canOrder} orderReason={orderReason} onChanged={refresh} flash={flash} />}
       {tab === "requisitions" && <MyRequisitions reqs={reqs} />}

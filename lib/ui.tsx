@@ -1,6 +1,7 @@
 "use client";
-import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import { X, Bell, BellRing } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { enablePush, ring, primeAudio, pushPermission, registerSW } from "@/lib/push";
 
 export const money = (n: number | null | undefined) => "Rs " + Math.round(Number(n) || 0).toLocaleString();
 export const num = (n: number | null | undefined) => (Number(n) || 0).toLocaleString();
@@ -78,6 +79,68 @@ export function Modal({ title, onClose, children, footer, wide }: {
         <div className="mb">{children}</div>
         {footer && <div className="mf">{footer}</div>}
       </div>
+    </div>
+  );
+}
+
+type NotifItem = { id: string; title: string | null; body: string | null; created_at: string; seen: boolean };
+export function NotifBell({ items, onOpen, onItemClick }: {
+  items: NotifItem[];
+  onOpen: () => void | Promise<void>;
+  onItemClick?: (n: NotifItem) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [perm, setPerm] = useState<string>("default");
+  const [busy, setBusy] = useState(false);
+  const topId = useRef<string | null>(null);
+  const primed = useRef(false);
+
+  useEffect(() => { setPerm(pushPermission()); registerSW(); }, []);
+
+  // Ring loudly when a brand-new unseen notification arrives (not on first load)
+  useEffect(() => {
+    const top = items[0];
+    if (topId.current === null) { topId.current = top ? top.id : ""; return; }
+    if (top && top.id !== topId.current && !top.seen) ring(3);
+    topId.current = top ? top.id : "";
+  }, [items]);
+
+  const unseen = items.filter((n) => !n.seen).length;
+  async function toggle() {
+    const next = !open; setOpen(next);
+    if (!primed.current) { primeAudio(); primed.current = true; }
+    if (next && unseen > 0) { try { await onOpen(); } catch { /* ignore */ } }
+  }
+  async function turnOn() {
+    setBusy(true); primeAudio(); primed.current = true;
+    const r = await enablePush();
+    setPerm(pushPermission()); setBusy(false);
+    if (!r.ok) alert(r.reason || "Could not enable alerts.");
+    else { ring(1); alert("Phone alerts are on. You'll be notified even when the app or browser is closed."); }
+  }
+
+  return (
+    <div style={{ position: "relative" }}>
+      <button className="bellbtn" onClick={toggle} title="Notifications">
+        {perm === "granted" ? <BellRing size={18} /> : <Bell size={18} />}
+        {unseen > 0 && <span className="belldot">{unseen}</span>}
+      </button>
+      {open && (
+        <div className="bellpop">
+          <div className="bellpop-h">Notifications</div>
+          {perm !== "granted" && (
+            <button className="bellenable" disabled={busy} onClick={turnOn}>
+              <BellRing size={14} /> {busy ? "Enabling…" : "Enable phone alerts"}
+              <span>Get notified even when the app is closed</span>
+            </button>
+          )}
+          {items.length === 0 ? <div className="empty">Nothing yet.</div> : items.slice(0, 25).map((n) => (
+            <button key={n.id} className={cx("bellitem", !n.seen && "unseen")} onClick={() => { onItemClick?.(n); setOpen(false); }}>
+              <div className="t">{n.title}<span>{n.body} · {fmtDate(n.created_at)}</span></div>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

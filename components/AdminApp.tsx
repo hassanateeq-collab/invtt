@@ -2,16 +2,16 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
-  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart, Bell, PackageCheck,
+  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart, BellRing, PackageCheck,
 } from "lucide-react";
 import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
-  fetchNotifications, notificationsMarkSeen, requisitionReady, poCreate, poDelete, fetchPurchaseOrders,
+  fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, poCreate, poDelete, fetchPurchaseOrders,
   itemUpsert, itemDelete, itemsImport, receive, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
-import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday } from "@/lib/ui";
+import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell } from "@/lib/ui";
 import type { Notification, PurchaseOrder } from "@/lib/types";
 import { Shell, type NavGroup } from "@/components/Shell";
 
@@ -40,7 +40,6 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const [purchase, setPurchase] = useState<PurchaseRow[]>([]);
   const [notifs, setNotifs] = useState<Notification[]>([]);
   const [pos, setPos] = useState<PurchaseOrder[]>([]);
-  const [bellOpen, setBellOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
@@ -84,26 +83,9 @@ export function AdminApp({ profile }: { profile: Profile }) {
     ] },
   ];
 
-  const adminNotifs = notifs.filter((n) => n.for_role === "admin");
-  const unseen = adminNotifs.filter((n) => !n.seen).length;
-  async function openBell() {
-    const next = !bellOpen; setBellOpen(next);
-    if (next && unseen > 0) { try { await notificationsMarkSeen(); await refresh(); } catch { /* ignore */ } }
-  }
   const bell = (
-    <div style={{ position: "relative" }}>
-      <button className="bellbtn" onClick={openBell} title="Notifications"><Bell size={18} />{unseen > 0 && <span className="belldot">{unseen}</span>}</button>
-      {bellOpen && (
-        <div className="bellpop">
-          <div className="bellpop-h">Notifications</div>
-          {adminNotifs.length === 0 ? <div className="empty">Nothing yet.</div> : adminNotifs.slice(0, 20).map((n) => (
-            <button key={n.id} className="bellitem" onClick={() => { setTab("requisitions"); setBellOpen(false); }}>
-              <div className="t">{n.title}<span>{n.body} · {fmtDate(n.created_at)}</span></div>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }}
+      onItemClick={() => setTab("requisitions")} />
   );
 
   return (
@@ -1184,6 +1166,7 @@ function SettingsTab({ options, locations, receivers, cfg, onChanged, flash }: {
   return (
     <>
       <SchedulingPanel cfg={cfg} onChanged={onChanged} flash={flash} />
+      <TestNotifPanel flash={flash} />
       <div className="hint" style={{ marginTop: 14 }}>These lists feed the <b>Category</b> and <b>Packaging</b> dropdowns on the item form. Removing one here doesn&apos;t change items that already use it.</div>
       <div className="grid2">
         <OptionPanel kind="category" title="Item categories" placeholder="e.g. Dry Spices & Powders" options={options} onChanged={onChanged} flash={flash} />
@@ -1192,6 +1175,44 @@ function SettingsTab({ options, locations, receivers, cfg, onChanged, flash }: {
       <div className="hint" style={{ marginTop: 14 }}>Receiver names per branch — these appear in the dropdown when a branch receiver checks in at the warehouse.</div>
       <ReceiverNamesPanel locations={locations} receivers={receivers} onChanged={onChanged} flash={flash} />
     </>
+  );
+}
+
+function TestNotifPanel({ flash }: { flash: (m: string) => void }) {
+  const [target, setTarget] = useState("me");
+  const [busy, setBusy] = useState(false);
+  const opts: { v: string; label: string }[] = [
+    { v: "me", label: "Just me (Admin)" },
+    { v: "all", label: "Everyone (all roles & branches)" },
+    { v: "approver", label: "Approver (Preha)" },
+    { v: "accounts", label: "Accounts (Umair)" },
+    { v: "fnb", label: "F&B Manager" },
+    { v: "branch", label: "All branch managers" },
+    { v: "receiver", label: "All branch receivers" },
+  ];
+  async function send() {
+    setBusy(true);
+    try { const n = await notifyTest(target); flash(`Test notification sent to ${n} recipient${n === 1 ? "" : "s"}`); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="panel" style={{ marginTop: 14 }}>
+      <div className="ph"><h3><BellRing size={15} style={{ verticalAlign: -2 }} /> Test notifications</h3><span className="sub2">Admin only</span></div>
+      <div style={{ padding: 14 }}>
+        <div className="hint" style={{ marginTop: 0 }}>Send a test alert to check it rings and shows on phones. Each person must tap <b>Enable phone alerts</b> in their notification bell once, on each device, to get alerts when the app is closed.</div>
+        <div className="toolbar" style={{ marginTop: 10 }}>
+          <div className="field" style={{ minWidth: 280, margin: 0 }}>
+            <label>Send test to</label>
+            <select value={target} onChange={(e) => setTarget(e.target.value)}>
+              {opts.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+            </select>
+          </div>
+          <div className="spacer" />
+          <button className="btn" disabled={busy} onClick={send}><Send size={15} /> {busy ? "Sending…" : "Send test"}</button>
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -1,23 +1,24 @@
 "use client";
 import { useEffect, useState, useCallback } from "react";
 import { PackageCheck, UserCheck, Check, ClipboardList } from "lucide-react";
-import type { Profile, Requisition, Receiver, ReqLine } from "@/lib/types";
-import { fetchRequisitions, fetchReceivers, receiverCheckout, signOut } from "@/lib/api";
-import { num, fmtDate, Modal, Badge, Toast } from "@/lib/ui";
+import type { Profile, Requisition, Receiver, ReqLine, Notification } from "@/lib/types";
+import { fetchRequisitions, fetchReceivers, receiverCheckout, signOut, fetchNotifications, notificationsMarkSeen } from "@/lib/api";
+import { num, fmtDate, Modal, Badge, Toast, NotifBell } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 export function ReceiverApp({ profile }: { profile: Profile }) {
   const branch = profile.branch ?? "";
   const [reqs, setReqs] = useState<Requisition[]>([]);
   const [receivers, setReceivers] = useState<Receiver[]>([]);
+  const [notifs, setNotifs] = useState<Notification[]>([]);
   const [who, setWho] = useState("");            // the checked-in receiver name
   const [toast, setToast] = useState<string | null>(null);
   const [checkout, setCheckout] = useState<Requisition | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3500); };
 
   const refresh = useCallback(async () => {
-    const [r, rc] = await Promise.all([fetchRequisitions(), fetchReceivers(branch)]);
-    setReqs(r); setReceivers(rc);
+    const [r, rc, n] = await Promise.all([fetchRequisitions(), fetchReceivers(branch), fetchNotifications()]);
+    setReqs(r); setReceivers(rc); setNotifs(n);
   }, [branch]);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -35,7 +36,7 @@ export function ReceiverApp({ profile }: { profile: Profile }) {
   return (
     <Shell brandSub={`${branch} · Receiver`} groups={groups} active="collect" onNav={() => {}}
       whoName={profile.full_name ?? `${branch} Receiver`} whoSub={profile.email ?? "Receiver"} onSignOut={() => signOut()}
-      title="Warehouse check-in" topRight={<div className="spacer-top wh-pill"><span className="d" /> {branch}</div>}>
+      title="Warehouse check-in" topRight={<><div className="spacer-top" /><NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }} /><div className="wh-pill"><span className="d" /> {branch}</div></>}>
       {/* Check-in: pick who is receiving */}
       <div className="panel" style={{ marginBottom: 14 }}>
         <div className="ph"><h3><UserCheck size={16} style={{ verticalAlign: "-3px", marginRight: 6 }} />Check in</h3>

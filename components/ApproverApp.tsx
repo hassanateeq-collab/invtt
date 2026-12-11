@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { ClipboardList, CheckCircle2, Check, X, Bell, ClipboardCheck } from "lucide-react";
+import { ClipboardList, CheckCircle2, Check, X, ClipboardCheck } from "lucide-react";
 import type { Profile, Requisition, Notification, BranchInventory } from "@/lib/types";
 import { fetchRequisitions, fetchNotifications, requisitionDecide, notificationsMarkSeen, signOut, fetchBranchInventory } from "@/lib/api";
-import { num, fmtDate, Badge, Toast, ReqTimeline } from "@/lib/ui";
+import { num, fmtDate, Badge, Toast, ReqTimeline, NotifBell } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "pending" | "history" | "inventory";
@@ -16,7 +16,6 @@ export function ApproverApp({ profile }: { profile: Profile }) {
   const [notifs, setNotifs] = useState<Notification[]>([]);
   const [inv, setInv] = useState<BranchInventory[]>([]);
   const [toast, setToast] = useState<string | null>(null);
-  const [bellOpen, setBellOpen] = useState(false);
   const lastUnseen = useRef<number>(0);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3500); };
 
@@ -37,7 +36,6 @@ export function ApproverApp({ profile }: { profile: Profile }) {
   }, [refresh]);
 
   const pending = reqs.filter((r) => r.status === "Pending");
-  const unseen = notifs.filter((n) => !n.seen).length;
   const groups: NavGroup[] = [
     { group: "Approvals", items: [
       { key: "pending", label: "Pending approvals", icon: <ClipboardList size={18} />, count: pending.length, warn: true },
@@ -46,27 +44,10 @@ export function ApproverApp({ profile }: { profile: Profile }) {
     ] },
   ];
 
-  async function openBell() {
-    const next = !bellOpen; setBellOpen(next);
-    if (next && unseen > 0) { try { await notificationsMarkSeen(); await refresh(); } catch { /* ignore */ } }
-  }
-
   const bell = (
-    <div className="spacer-top" style={{ position: "relative" }}>
-      <button className="bellbtn" onClick={openBell} title="Notifications">
-        <Bell size={18} />
-        {unseen > 0 && <span className="belldot">{unseen}</span>}
-      </button>
-      {bellOpen && (
-        <div className="bellpop">
-          <div className="bellpop-h">Notifications</div>
-          {notifs.length === 0 ? <div className="empty">Nothing yet.</div> : notifs.slice(0, 20).map((n) => (
-            <button key={n.id} className="bellitem" onClick={() => { setTab("pending"); setBellOpen(false); }}>
-              <div className="t">{n.title}<span>{n.body} · {fmtDate(n.created_at)}</span></div>
-            </button>
-          ))}
-        </div>
-      )}
+    <div className="spacer-top">
+      <NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }}
+        onItemClick={() => setTab("pending")} />
     </div>
   );
 

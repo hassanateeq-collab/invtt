@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { Warehouse, ShoppingCart, Search, Download, Printer, FileText } from "lucide-react";
-import type { Profile, ItemWH, PurchaseRow, PurchaseOrder } from "@/lib/types";
-import { fetchItemsWH, fetchPurchaseOrder, fetchPurchaseOrders, signOut } from "@/lib/api";
-import { money, num, fmtDate, Toast, csvDownload } from "@/lib/ui";
+import type { Profile, ItemWH, PurchaseRow, PurchaseOrder, Notification } from "@/lib/types";
+import { fetchItemsWH, fetchPurchaseOrder, fetchPurchaseOrders, signOut, fetchNotifications, notificationsMarkSeen } from "@/lib/api";
+import { money, num, fmtDate, Toast, csvDownload, NotifBell } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 import { PODocument } from "@/components/AdminApp";
 
@@ -15,16 +15,17 @@ export function AccountsApp({ profile }: { profile: Profile }) {
   const [items, setItems] = useState<ItemWH[]>([]);
   const [purchase, setPurchase] = useState<PurchaseRow[]>([]);
   const [pos, setPos] = useState<PurchaseOrder[]>([]);
+  const [notifs, setNotifs] = useState<Notification[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [i, po, pol] = await Promise.all([fetchItemsWH(), fetchPurchaseOrder(), fetchPurchaseOrders()]);
-    setItems(i); setPurchase(po); setPos(pol);
+    const [i, po, pol, n] = await Promise.all([fetchItemsWH(), fetchPurchaseOrder(), fetchPurchaseOrders(), fetchNotifications()]);
+    setItems(i); setPurchase(po); setPos(pol); setNotifs(n);
   }, []);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
-    const t = setInterval(() => { refresh().catch(() => {}); }, 15000);
+    const t = setInterval(() => { refresh().catch(() => {}); }, 5000);
     return () => clearInterval(t);
   }, [refresh]);
 
@@ -39,7 +40,7 @@ export function AccountsApp({ profile }: { profile: Profile }) {
   return (
     <Shell brandSub="Accounts" groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? "Accounts"} whoSub={profile.email ?? "Accounts"} onSignOut={() => signOut()}
-      title={TITLES[tab]} topRight={<div className="spacer-top wh-pill"><span className="d" /> Accounts</div>}>
+      title={TITLES[tab]} topRight={<><div className="spacer-top" /><NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }} onItemClick={() => setTab("pos")} /><div className="wh-pill"><span className="d" /> Accounts</div></>}>
       {tab === "stock" && <StockView items={items} />}
       {tab === "purchase" && <PurchaseView rows={purchase} />}
       {tab === "pos" && <POsView pos={pos} />}

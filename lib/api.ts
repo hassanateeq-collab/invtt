@@ -127,6 +127,12 @@ export async function fetchNotifications(): Promise<Notification[]> {
   return (data ?? []) as Notification[];
 }
 export const notificationsMarkSeen = () => rpc<void>("notifications_mark_seen", {});
+export const notifyTest = (target: string) => rpc<number>("notify_test", { p_target: target });
+
+// ---- Web Push --------------------------------------------------------------
+export const pushSubscribe = (p: { endpoint: string; p256dh: string; auth: string; ua?: string | null }) =>
+  rpc<void>("push_subscribe", { p_endpoint: p.endpoint, p_p256dh: p.p256dh, p_auth: p.auth, p_ua: p.ua ?? null });
+export const pushUnsubscribe = (endpoint: string) => rpc<void>("push_unsubscribe", { p_endpoint: endpoint });
 
 // ---- Receivers (per-branch names + checkout) -------------------------------
 export async function fetchReceivers(branch?: string): Promise<Receiver[]> {
