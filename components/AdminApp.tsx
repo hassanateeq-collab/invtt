@@ -7,7 +7,7 @@ import {
 import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
-  fetchNotifications, notificationsMarkSeen, requisitionReady, poCreate, fetchPurchaseOrders,
+  fetchNotifications, notificationsMarkSeen, requisitionReady, poCreate, poDelete, fetchPurchaseOrders,
   itemUpsert, itemDelete, itemsImport, receive, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
@@ -777,7 +777,16 @@ function PurchaseTab({ rows, items, vendors, pos, onChanged, flash }: {
   const [showAdd, setShowAdd] = useState(false);
   const [makePO, setMakePO] = useState(false);
   const [printPO, setPrintPO] = useState<PurchaseOrder | null>(null);
+  const [delBusy, setDelBusy] = useState<string | null>(null);
   const seeded = useRef(false);
+
+  async function removePO(p: PurchaseOrder) {
+    if (!confirm(`Delete purchase order ${p.po_no}? This cannot be undone.`)) return;
+    setDelBusy(p.id);
+    try { await poDelete(p.id); flash(`Purchase order ${p.po_no} deleted`); await onChanged(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed to delete"); }
+    finally { setDelBusy(null); }
+  }
 
   // seed the builder from the reorder suggestions ONCE (don't clobber edits on auto-refresh)
   useEffect(() => {
@@ -861,7 +870,10 @@ function PurchaseTab({ rows, items, vendors, pos, onChanged, flash }: {
                   <td className="sub">{fmtDate(p.created_at)}</td>
                   <td className="num">{p.purchase_order_lines.length}</td>
                   <td className="num strong">{money(p.total)}</td>
-                  <td className="act"><button className="btn sm sec" onClick={() => setPrintPO(p)}><Printer size={13} /> View / Print</button></td>
+                  <td className="act">
+                    <button className="btn sm sec" onClick={() => setPrintPO(p)}><Printer size={13} /> View / Print</button>
+                    <button className="btn sm danger" title="Delete purchase order" disabled={delBusy === p.id} onClick={() => removePO(p)}><Trash2 size={13} /></button>
+                  </td>
                 </tr>
               ))}</tbody>
             </table>

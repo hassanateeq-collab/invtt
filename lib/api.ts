@@ -183,6 +183,7 @@ export async function fetchPurchaseOrder(): Promise<PurchaseRow[]> {
 }
 export const poCreate = (p: { vendor: string | null; note: string | null; lines: { item_id: string; qty: number; unit_price: number }[] }) =>
   rpc<string>("po_create", { p });
+export const poDelete = (p_id: string) => rpc<void>("po_delete", { p_id });
 export async function fetchPurchaseOrders(): Promise<PurchaseOrder[]> {
   const { data, error } = await supabase.from("purchase_orders")
     .select("*, purchase_order_lines(*, items(sku,name))")
