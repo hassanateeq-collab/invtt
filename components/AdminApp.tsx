@@ -8,7 +8,7 @@ import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, Report
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
   fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete,
-  itemUpsert, itemDelete, itemsImport, receiveBatch, uploadBill, billUrl, dispatchCreate, dispatchSend, signOut,
+  itemUpsert, itemDelete, itemsImport, receiveBatch, fileToBill, billContent, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell, cx } from "@/lib/ui";
@@ -390,14 +390,14 @@ function ReceiveTab({ items, reports, vendors, onChanged, flash }: {
     if (valid.length === 0) { alert("Add at least one item with a quantity."); return; }
     setBusy(true);
     try {
-      let billPath: string | null = null, fileName: string | null = null;
+      let b64: string | null = null, mime: string | null = null, fileName: string | null = null;
       if (bill) {
-        const up = await uploadBill(bill, vendor || "misc");
-        billPath = up.path; fileName = up.fileName;
+        const up = await fileToBill(bill);
+        b64 = up.b64; mime = up.mime; fileName = up.name;
       }
-      const grn = await receiveBatch(vendor.trim() || null, billPath, fileName,
+      const grn = await receiveBatch(vendor.trim() || null, b64, mime, fileName,
         valid.map((l) => ({ item_id: l.item_id, qty: Number(l.qty), unit_price: l.price === "" ? null : Number(l.price), mfg: l.mfg || null, exp: l.exp || null })));
-      flash(`Received into warehouse — ${grn}${billPath ? " (bill uploaded)" : ""}`);
+      flash(`Received into warehouse — ${grn}${b64 ? " (bill attached)" : ""}`);
       setLines([]); setVendor(""); setBill(null);
       await onChanged();
     } catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
@@ -480,7 +480,7 @@ function ReceiveTab({ items, reports, vendors, onChanged, flash }: {
                   <td className="sub">{r.mfg_date ?? "—"}</td>
                   <td className="sub">{r.exp_date ?? "—"}</td>
                   <td className="sub">{r.vendor ?? r.supplier ?? "—"}{r.ref ? ` · ${r.ref}` : ""}</td>
-                  <td>{r.bill_path ? <BillLink path={r.bill_path} /> : <span className="sub">—</span>}</td>
+                  <td>{r.bill_path ? <BillLink id={r.bill_path} /> : <span className="sub">—</span>}</td>
                 </tr>
               ))}</tbody>
             </table>
@@ -491,12 +491,21 @@ function ReceiveTab({ items, reports, vendors, onChanged, flash }: {
   );
 }
 
-function BillLink({ path }: { path: string }) {
+function BillLink({ id }: { id: string }) {
+  const [busy, setBusy] = useState(false);
   async function open() {
-    const url = await billUrl(path);
-    if (url) window.open(url, "_blank"); else alert("Could not open bill.");
+    setBusy(true);
+    try {
+      const b = await billContent(id);
+      if (!b?.content_b64) { alert("Could not open bill."); return; }
+      const bin = atob(b.content_b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytes], { type: b.mime || "application/octet-stream" });
+      window.open(URL.createObjectURL(blob), "_blank");
+    } catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
   }
-  return <button className="btn sm sec" onClick={open}><ExternalLink size={12} /> View</button>;
+  return <button className="btn sm sec" disabled={busy} onClick={open}><ExternalLink size={12} /> View</button>;
 }
 
 // ---- Requisitions ----------------------------------------------------------

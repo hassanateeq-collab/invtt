@@ -72,27 +72,31 @@ export const receive = (p_item: string, p_qty: number, p_unit_price: number | nu
   rpc<string>("receive", { p_item, p_qty, p_unit_price, p_supplier });
 
 export type ReceiveLine = { item_id: string; qty: number; unit_price: number | null; mfg: string | null; exp: string | null };
-export const receiveBatch = (vendor: string | null, billPath: string | null, fileName: string | null, lines: ReceiveLine[]) =>
-  rpc<string>("receive_batch", { p_vendor: vendor, p_bill_path: billPath, p_file_name: fileName, p_lines: lines });
+export const receiveBatch = (vendor: string | null, billB64: string | null, billMime: string | null, fileName: string | null, lines: ReceiveLine[]) =>
+  rpc<string>("receive_batch", { p_vendor: vendor, p_bill_b64: billB64, p_bill_mime: billMime, p_file_name: fileName, p_lines: lines });
 
-function slug(s: string) {
-  return (s || "misc").trim().replace(/[^\w.\- ]+/g, "").replace(/\s+/g, " ").trim() || "misc";
+// Turn an uploaded bill into base64 for the DB. Images are downscaled + compressed; other files kept as-is.
+export async function fileToBill(file: File): Promise<{ b64: string; mime: string; name: string }> {
+  const isImage = file.type.startsWith("image/");
+  if (isImage) {
+    try {
+      const dataUrl = await new Promise<string>((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.onerror = rej; fr.readAsDataURL(file); });
+      const img = await new Promise<HTMLImageElement>((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = dataUrl; });
+      const max = 1600; let { width: w, height: h } = img;
+      if (w > max || h > max) { const r = Math.min(max / w, max / h); w = Math.round(w * r); h = Math.round(h * r); }
+      const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+      cv.getContext("2d")!.drawImage(img, 0, 0, w, h);
+      const out = cv.toDataURL("image/jpeg", 0.7);
+      return { b64: out.split(",")[1], mime: "image/jpeg", name: file.name.replace(/\.[^.]+$/, "") + ".jpg" };
+    } catch { /* fall through to raw */ }
+  }
+  const b64 = await new Promise<string>((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1]); fr.onerror = rej; fr.readAsDataURL(file); });
+  return { b64, mime: file.type || "application/octet-stream", name: file.name };
 }
-// Upload a bill into the private "bills" bucket, foldered by company with the date in the name.
-export async function uploadBill(file: File, vendor: string): Promise<{ path: string; fileName: string }> {
-  const d = new Date();
-  const date = d.toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" }); // YYYY-MM-DD
-  const ext = (file.name.split(".").pop() || "dat").toLowerCase();
-  const rand = Math.random().toString(36).slice(2, 7);
-  const fileName = `${date}_${rand}.${ext}`;
-  const path = `${slug(vendor)}/${fileName}`;
-  const { error } = await supabase.storage.from("bills").upload(path, file, { upsert: false, contentType: file.type || undefined });
+export async function billContent(id: string): Promise<{ content_b64: string; mime: string | null; file_name: string | null } | null> {
+  const { data, error } = await supabase.from("bills").select("content_b64,mime,file_name").eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
-  return { path, fileName: file.name };
-}
-export async function billUrl(path: string): Promise<string | null> {
-  const { data } = await supabase.storage.from("bills").createSignedUrl(path, 3600);
-  return data?.signedUrl ?? null;
+  return data as { content_b64: string; mime: string | null; file_name: string | null } | null;
 }
 export const whAdjust = (p_item: string, p_delta: number, p_note: string | null) =>
   rpc<string>("wh_adjust", { p_item, p_delta, p_note });
