@@ -249,3 +249,25 @@ export interface ReportRow {
   by_user: string | null;
   items: { sku: string; name: string } | null;
 }
+
+export interface CostingRow {
+  item_id: string;
+  sku: string;
+  name: string;
+  category: string | null;
+  times: number;
+  total_qty: number;
+  total_spent: number;
+  avg_price: number | null;
+  last_price: number | null;
+  last_purchase: string | null;
+}
+export interface CostingDetail {
+  ts: string;
+  qty: number | null;
+  unit_price: number | null;
+  total: number | null;
+  supplier: string | null;
+  ref: string | null;
+  by_user: string | null;
+}

@@ -1,25 +1,25 @@
 "use client";
-import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { useEffect, useMemo, useState, useCallback, useRef, Fragment } from "react";
 import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
-  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart, BellRing, PackageCheck,
+  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart, BellRing, PackageCheck, Coins, ChevronDown, ChevronRight,
 } from "lucide-react";
 import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
-  fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, poCreate, poDelete, fetchPurchaseOrders,
+  fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete,
   itemUpsert, itemDelete, itemsImport, receive, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
-import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell } from "@/lib/ui";
-import type { Notification, PurchaseOrder } from "@/lib/types";
+import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell, cx } from "@/lib/ui";
+import type { Notification, PurchaseOrder, CostingRow, CostingDetail } from "@/lib/types";
 import { Shell, type NavGroup } from "@/components/Shell";
 
-type Tab = "dashboard" | "warehouse" | "whdaily" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "benchmark" | "purchase" | "users" | "vendors" | "settings";
+type Tab = "dashboard" | "warehouse" | "whdaily" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "benchmark" | "purchase" | "costing" | "users" | "vendors" | "settings";
 const TITLES: Record<Tab, string> = {
   dashboard: "Dashboard", warehouse: "Warehouse stock", whdaily: "Warehouse daily inventory", receive: "Receive stock", reports: "Reports",
   requisitions: "Requisitions", branches: "Branch stock", dispatches: "Dispatches", usage: "Branch usage report",
-  benchmark: "Benchmark · monthly needs", purchase: "Purchase order", users: "Users", vendors: "Vendors", settings: "Settings · Categories & Packaging",
+  benchmark: "Benchmark · monthly needs", purchase: "Purchase order", costing: "Costing · per-item spend", users: "Users", vendors: "Vendors", settings: "Settings · Categories & Packaging",
 };
 
 export function AdminApp({ profile }: { profile: Profile }) {
@@ -69,6 +69,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
     { group: "Purchasing", items: [
       { key: "benchmark", label: "Benchmark", icon: <Target size={18} /> },
       { key: "purchase", label: "Purchase order", icon: <ShoppingCart size={18} />, count: toOrder, warn: true },
+      { key: "costing", label: "Costing", icon: <Coins size={18} /> },
     ] },
     { group: "Branches", items: [
       { key: "requisitions", label: "Requisitions", icon: <ClipboardList size={18} />, count: pending, warn: true },
@@ -104,6 +105,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "usage" && <UsageTab usage={usage} locations={locations} />}
       {tab === "benchmark" && <BenchmarkTab items={items} benchmarks={benchmarks} onChanged={refresh} flash={flash} />}
       {tab === "purchase" && <PurchaseTab rows={purchase} items={items} vendors={vendors} pos={pos} onChanged={refresh} flash={flash} />}
+      {tab === "costing" && <CostingTab canDelete />}
       {tab === "users" && <UsersTab users={users} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "vendors" && <VendorsTab vendors={vendors} onChanged={refresh} flash={flash} />}
       {tab === "settings" && <SettingsTab options={options} locations={locations} receivers={receivers} cfg={cfg} onChanged={refresh} flash={flash} />}
@@ -865,6 +867,140 @@ function PurchaseTab({ rows, items, vendors, pos, onChanged, flash }: {
 
       {makePO && <POModal lines={chosen} total={total} vendors={vendors} onClose={() => setMakePO(false)}
         onSaved={async (m) => { setMakePO(false); flash(m); await onChanged(); }} />}
+    </>
+  );
+}
+
+export function CostingTab({ canDelete = false }: { canDelete?: boolean }) {
+  const TZ = "Asia/Karachi";
+  const daysAgo = (n: number) => { try { return new Date(Date.now() - n * 86400000).toLocaleDateString("en-CA", { timeZone: TZ }); } catch { return new Date(Date.now() - n * 86400000).toISOString().slice(0, 10); } };
+  const monthStart = () => localToday(TZ).slice(0, 8) + "01";
+  type Preset = "all" | "7" | "30" | "90" | "month" | "custom";
+  const [preset, setPreset] = useState<Preset>("30");
+  const [from, setFrom] = useState<string>(daysAgo(30));
+  const [to, setTo] = useState<string>(localToday(TZ));
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState<CostingRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [open, setOpen] = useState<string | null>(null);
+  const [details, setDetails] = useState<Record<string, CostingDetail[]>>({});
+
+  function applyPreset(p: Preset) {
+    setPreset(p); setOpen(null); setDetails({});
+    const today = localToday(TZ);
+    if (p === "all") { setFrom(""); setTo(""); }
+    else if (p === "month") { setFrom(monthStart()); setTo(today); }
+    else if (p !== "custom") { setFrom(daysAgo(Number(p))); setTo(today); }
+  }
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setRows(await fetchCosting(from || null, to || null)); setDetails({}); }
+    catch { /* ignore */ } finally { setLoading(false); }
+  }, [from, to]);
+  useEffect(() => { load(); }, [load]);
+
+  const loadDetail = useCallback(async (id: string) => {
+    try { const d = await fetchCostingDetail(id, from || null, to || null); setDetails((s) => ({ ...s, [id]: d })); }
+    catch { setDetails((s) => ({ ...s, [id]: [] })); }
+  }, [from, to]);
+  async function toggle(id: string) {
+    if (open === id) { setOpen(null); return; }
+    setOpen(id);
+    if (!details[id]) await loadDetail(id);
+  }
+  async function removeReceipt(itemId: string, d: CostingDetail) {
+    if (!d.ref) return;
+    if (!confirm(`Delete received order ${d.ref}? This removes ${num(d.qty)} unit(s) from warehouse stock and cannot be undone.`)) return;
+    try { await receiptDelete(d.ref); await loadDetail(itemId); await load(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed to delete"); }
+  }
+
+  const shown = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return s ? rows.filter((r) => (r.name + " " + r.sku + " " + (r.category ?? "")).toLowerCase().includes(s)) : rows;
+  }, [rows, q]);
+  const grandSpent = shown.reduce((s, r) => s + Number(r.total_spent || 0), 0);
+  const grandTimes = shown.reduce((s, r) => s + Number(r.times || 0), 0);
+  const rangeLabel = (!from && !to) ? "all time" : `${from || "start"} → ${to || "today"}`;
+
+  const presets: { v: Preset; label: string }[] = [
+    { v: "7", label: "Last 7 days" }, { v: "30", label: "Last 30 days" }, { v: "90", label: "Last 90 days" },
+    { v: "month", label: "This month" }, { v: "all", label: "All time" }, { v: "custom", label: "Custom" },
+  ];
+
+  return (
+    <>
+      <div className="hint">Every item is listed below. Click a row to see <b>when</b> it was purchased, <b>how many times</b>, the price each time, and the <b>total cost</b> — for the date range you choose. Purchases come from warehouse receipts (GRN).</div>
+      <div className="toolbar">
+        <div className="segbtns">
+          {presets.map((p) => <button key={p.v} className={cx("segbtn", preset === p.v && "on")} onClick={() => applyPreset(p.v)}>{p.label}</button>)}
+        </div>
+      </div>
+      {preset === "custom" && (
+        <div className="toolbar">
+          <div className="field" style={{ margin: 0 }}><label>From</label><input type="date" value={from} onChange={(e) => { setFrom(e.target.value); }} /></div>
+          <div className="field" style={{ margin: 0 }}><label>To</label><input type="date" value={to} onChange={(e) => { setTo(e.target.value); }} /></div>
+        </div>
+      )}
+      <div className="toolbar">
+        <div className="search"><Search size={14} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find an item…" /></div>
+        <div className="spacer" />
+        <div className="wh-pill"><span className="d" /> {grandTimes} purchases · {money(grandSpent)} spent · {rangeLabel}</div>
+        <button className="btn sec" onClick={load}><Clock size={15} /> Refresh</button>
+      </div>
+      <div className="panel">
+        <div className="ph"><h3>Items</h3><span className="sub2">{shown.length}</span></div>
+        <div className="tablewrap" style={{ maxHeight: "66vh" }}>
+          {loading ? <div className="empty">Loading…</div> : shown.length === 0 ? <div className="empty">No items.</div> : (
+            <table>
+              <thead><tr>
+                <th style={{ width: 30 }}></th><th>Item</th>
+                <th className="num">Times bought</th><th className="num">Total qty</th>
+                <th className="num">Total spent</th><th className="num">Avg price</th>
+                <th className="num">Last price</th><th>Last purchase</th>
+              </tr></thead>
+              <tbody>{shown.map((r) => (
+                <Fragment key={r.item_id}>
+                  <tr onClick={() => toggle(r.item_id)} style={{ cursor: "pointer", background: open === r.item_id ? "var(--line2)" : undefined }}>
+                    <td>{open === r.item_id ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</td>
+                    <td className="strong">{r.name}<div className="sub">{r.sku}{r.category ? ` · ${r.category}` : ""}</div></td>
+                    <td className="num">{r.times > 0 ? <Badge tone="indigo">{r.times}×</Badge> : <span className="sub">—</span>}</td>
+                    <td className="num">{r.times > 0 ? num(r.total_qty) : <span className="sub">—</span>}</td>
+                    <td className="num strong">{r.times > 0 ? money(r.total_spent) : <span className="sub">—</span>}</td>
+                    <td className="num sub">{r.avg_price != null ? money(r.avg_price) : "—"}</td>
+                    <td className="num sub">{r.last_price != null ? money(r.last_price) : "—"}</td>
+                    <td className="sub">{r.last_purchase ? fmtDate(r.last_purchase) : "Never"}</td>
+                  </tr>
+                  {open === r.item_id && (
+                    <tr>
+                      <td colSpan={8} style={{ padding: 0, background: "var(--bg)" }}>
+                        {!details[r.item_id] ? <div className="empty">Loading…</div>
+                          : details[r.item_id].length === 0 ? <div className="empty">No purchases in this period.</div> : (
+                          <table style={{ margin: 0 }}>
+                            <thead><tr><th>Date</th><th className="num">Qty</th><th className="num">Unit price</th><th className="num">Amount</th><th>Supplier</th><th>GRN</th><th>Received by</th>{canDelete && <th></th>}</tr></thead>
+                            <tbody>{details[r.item_id].map((d, i) => (
+                              <tr key={i}>
+                                <td className="strong">{fmtDate(d.ts)}</td>
+                                <td className="num">{num(d.qty)}</td>
+                                <td className="num">{d.unit_price != null ? money(d.unit_price) : "—"}</td>
+                                <td className="num strong">{money(d.total)}</td>
+                                <td className="sub">{d.supplier || "—"}</td>
+                                <td className="sub">{d.ref || "—"}</td>
+                                <td className="sub">{d.by_user || "—"}</td>
+                                {canDelete && <td className="act"><button className="btn sm danger" title="Delete this received order" onClick={(e) => { e.stopPropagation(); removeReceipt(r.item_id, d); }}><Trash2 size={13} /></button></td>}
+                              </tr>
+                            ))}</tbody>
+                          </table>
+                        )}
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      </div>
     </>
   );
 }

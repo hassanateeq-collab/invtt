@@ -1,13 +1,14 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { ClipboardList, CheckCircle2, Check, X, ClipboardCheck } from "lucide-react";
+import { ClipboardList, CheckCircle2, Check, X, ClipboardCheck, Coins } from "lucide-react";
 import type { Profile, Requisition, Notification, BranchInventory } from "@/lib/types";
 import { fetchRequisitions, fetchNotifications, requisitionDecide, notificationsMarkSeen, signOut, fetchBranchInventory } from "@/lib/api";
 import { num, fmtDate, Badge, Toast, ReqTimeline, NotifBell } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
+import { CostingTab } from "@/components/AdminApp";
 
-type Tab = "pending" | "history" | "inventory";
-const TITLES: Record<Tab, string> = { pending: "Approvals", history: "Requisition history", inventory: "Branch inventory" };
+type Tab = "pending" | "history" | "inventory" | "costing";
+const TITLES: Record<Tab, string> = { pending: "Approvals", history: "Requisition history", inventory: "Branch inventory", costing: "Costing · per-item spend" };
 const statusTone = (s: string) => s === "Pending" ? "amber" : s === "Accepted" ? "amber" : s === "Ready" ? "indigo" : s === "Collected" ? "green" : "red";
 
 export function ApproverApp({ profile }: { profile: Profile }) {
@@ -41,6 +42,7 @@ export function ApproverApp({ profile }: { profile: Profile }) {
       { key: "pending", label: "Pending approvals", icon: <ClipboardList size={18} />, count: pending.length, warn: true },
       { key: "inventory", label: "Branch inventory", icon: <ClipboardCheck size={18} /> },
       { key: "history", label: "History", icon: <CheckCircle2 size={18} /> },
+      { key: "costing", label: "Costing", icon: <Coins size={18} /> },
     ] },
   ];
 
@@ -58,6 +60,7 @@ export function ApproverApp({ profile }: { profile: Profile }) {
       {tab === "pending" && <Inbox reqs={pending} onChanged={refresh} flash={flash} />}
       {tab === "inventory" && <InventoryView inv={inv} />}
       {tab === "history" && <History reqs={reqs.filter((r) => r.status !== "Pending")} />}
+      {tab === "costing" && <CostingTab />}
       <Toast msg={toast} />
     </Shell>
   );

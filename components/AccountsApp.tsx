@@ -1,14 +1,14 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback } from "react";
-import { Warehouse, ShoppingCart, Search, Download, Printer, FileText } from "lucide-react";
+import { Warehouse, ShoppingCart, Search, Download, Printer, FileText, Coins } from "lucide-react";
 import type { Profile, ItemWH, PurchaseRow, PurchaseOrder, Notification } from "@/lib/types";
 import { fetchItemsWH, fetchPurchaseOrder, fetchPurchaseOrders, signOut, fetchNotifications, notificationsMarkSeen } from "@/lib/api";
 import { money, num, fmtDate, Toast, csvDownload, NotifBell } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
-import { PODocument } from "@/components/AdminApp";
+import { PODocument, CostingTab } from "@/components/AdminApp";
 
-type Tab = "stock" | "purchase" | "pos";
-const TITLES: Record<Tab, string> = { stock: "Warehouse stock", purchase: "Purchase order", pos: "Purchase orders" };
+type Tab = "stock" | "purchase" | "pos" | "costing";
+const TITLES: Record<Tab, string> = { stock: "Warehouse stock", purchase: "Purchase order", pos: "Purchase orders", costing: "Costing · per-item spend" };
 
 export function AccountsApp({ profile }: { profile: Profile }) {
   const [tab, setTab] = useState<Tab>("pos");
@@ -33,6 +33,7 @@ export function AccountsApp({ profile }: { profile: Profile }) {
     { group: "Accounts", items: [
       { key: "pos", label: "Purchase orders", icon: <FileText size={18} />, count: pos.length },
       { key: "purchase", label: "Reorder needs", icon: <ShoppingCart size={18} />, count: purchase.length, warn: true },
+      { key: "costing", label: "Costing", icon: <Coins size={18} /> },
       { key: "stock", label: "Warehouse stock", icon: <Warehouse size={18} /> },
     ] },
   ];
@@ -44,6 +45,7 @@ export function AccountsApp({ profile }: { profile: Profile }) {
       {tab === "stock" && <StockView items={items} />}
       {tab === "purchase" && <PurchaseView rows={purchase} />}
       {tab === "pos" && <POsView pos={pos} />}
+      {tab === "costing" && <CostingTab />}
       <Toast msg={toast} />
     </Shell>
   );
