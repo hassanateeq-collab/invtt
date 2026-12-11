@@ -70,6 +70,30 @@ export const itemDelete = (p_item: string) => rpc<string>("item_delete", { p_ite
 export const itemsImport = (rows: Record<string, unknown>[]) => rpc<number>("items_import", { p: rows });
 export const receive = (p_item: string, p_qty: number, p_unit_price: number | null, p_supplier: string | null) =>
   rpc<string>("receive", { p_item, p_qty, p_unit_price, p_supplier });
+
+export type ReceiveLine = { item_id: string; qty: number; unit_price: number | null; mfg: string | null; exp: string | null };
+export const receiveBatch = (vendor: string | null, billPath: string | null, fileName: string | null, lines: ReceiveLine[]) =>
+  rpc<string>("receive_batch", { p_vendor: vendor, p_bill_path: billPath, p_file_name: fileName, p_lines: lines });
+
+function slug(s: string) {
+  return (s || "misc").trim().replace(/[^\w.\- ]+/g, "").replace(/\s+/g, " ").trim() || "misc";
+}
+// Upload a bill into the private "bills" bucket, foldered by company with the date in the name.
+export async function uploadBill(file: File, vendor: string): Promise<{ path: string; fileName: string }> {
+  const d = new Date();
+  const date = d.toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" }); // YYYY-MM-DD
+  const ext = (file.name.split(".").pop() || "dat").toLowerCase();
+  const rand = Math.random().toString(36).slice(2, 7);
+  const fileName = `${date}_${rand}.${ext}`;
+  const path = `${slug(vendor)}/${fileName}`;
+  const { error } = await supabase.storage.from("bills").upload(path, file, { upsert: false, contentType: file.type || undefined });
+  if (error) throw new Error(error.message);
+  return { path, fileName: file.name };
+}
+export async function billUrl(path: string): Promise<string | null> {
+  const { data } = await supabase.storage.from("bills").createSignedUrl(path, 3600);
+  return data?.signedUrl ?? null;
+}
 export const whAdjust = (p_item: string, p_delta: number, p_note: string | null) =>
   rpc<string>("wh_adjust", { p_item, p_delta, p_note });
 export const issue = (p_item: string, p_qty: number, p_note: string | null) =>

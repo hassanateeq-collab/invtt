@@ -247,6 +247,10 @@ export interface ReportRow {
   ref: string | null;
   supplier: string | null;
   by_user: string | null;
+  mfg_date?: string | null;
+  exp_date?: string | null;
+  vendor?: string | null;
+  bill_path?: string | null;
   items: { sku: string; name: string } | null;
 }
 

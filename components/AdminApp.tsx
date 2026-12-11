@@ -2,13 +2,13 @@
 import { useEffect, useMemo, useState, useCallback, useRef, Fragment } from "react";
 import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
-  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart, BellRing, PackageCheck, Coins, ChevronDown, ChevronRight,
+  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart, BellRing, PackageCheck, Coins, ChevronDown, ChevronRight, Paperclip, ExternalLink,
 } from "lucide-react";
 import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
   fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete,
-  itemUpsert, itemDelete, itemsImport, receive, dispatchCreate, dispatchSend, signOut,
+  itemUpsert, itemDelete, itemsImport, receiveBatch, uploadBill, billUrl, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell, cx } from "@/lib/ui";
@@ -97,7 +97,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "dashboard" && <Dashboard items={items} reqs={reqs} dispatches={dispatches} />}
       {tab === "warehouse" && <WarehouseTab items={items} options={options} onChanged={refresh} flash={flash} />}
       {tab === "whdaily" && <WhDailyTab flash={flash} tz={cfg.timezone || "Asia/Karachi"} />}
-      {tab === "receive" && <ReceiveTab items={items} reports={reports} onChanged={refresh} flash={flash} />}
+      {tab === "receive" && <ReceiveTab items={items} reports={reports} vendors={vendors} onChanged={refresh} flash={flash} />}
       {tab === "reports" && <ReportsTab reports={reports} />}
       {tab === "requisitions" && <RequisitionsTab reqs={reqs} dispatches={dispatches} onChanged={refresh} flash={flash} />}
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
@@ -354,83 +354,133 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
 }
 
 // ---- Receive (goods-in) ----------------------------------------------------
-function ReceiveTab({ items, reports, onChanged, flash }: {
-  items: ItemWH[]; reports: ReportRow[]; onChanged: () => Promise<void>; flash: (m: string) => void;
+type RcvLine = { item_id: string; name: string; sku: string; company: string | null; in_wh: number; qty: string; price: string; mfg: string; exp: string };
+function ReceiveTab({ items, reports, vendors, onChanged, flash }: {
+  items: ItemWH[]; reports: ReportRow[]; vendors: Vendor[]; onChanged: () => Promise<void>; flash: (m: string) => void;
 }) {
-  const [q, setQ] = useState("");
-  const [selId, setSelId] = useState<string | null>(null);
-  const [qty, setQty] = useState("");
-  const [price, setPrice] = useState("");
-  const [supplier, setSupplier] = useState("");
+  const [vendor, setVendor] = useState("");
+  const [lines, setLines] = useState<RcvLine[]>([]);
+  const [addQ, setAddQ] = useState("");
+  const [showAdd, setShowAdd] = useState(false);
+  const [bill, setBill] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
-  const sel = items.find((i) => i.id === selId) ?? null;
-  const rows = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    const list = s ? items.filter((i) => (i.name + " " + i.sku + " " + (i.company ?? "")).toLowerCase().includes(s)) : items;
-    return list.slice(0, 60);
-  }, [items, q]);
-  function choose(i: ItemWH) { setSelId(i.id); setQty(""); setPrice(String(i.unit_price || "")); setSupplier(""); }
-  async function add() {
-    if (!sel) return;
+
+  const addable = useMemo(() => {
+    const s = addQ.trim().toLowerCase(); if (!s) return items.slice(0, 8);
+    return items.filter((i) => (i.name + " " + i.sku + " " + (i.company ?? "")).toLowerCase().includes(s)).slice(0, 10);
+  }, [items, addQ]);
+  function addItem(i: ItemWH) {
+    if (lines.some((l) => l.item_id === i.id)) return;
+    setLines((s) => [...s, { item_id: i.id, name: i.name, sku: i.sku, company: i.company, in_wh: i.wh_qty, qty: "1", price: String(i.unit_price || ""), mfg: "", exp: "" }]);
+    if (!vendor && i.company) setVendor(i.company);
+    setShowAdd(false); setAddQ("");
+  }
+  function addAllForVendor() {
+    const v = vendor.trim().toLowerCase(); if (!v) return;
+    const toAdd = items.filter((i) => (i.company ?? "").toLowerCase() === v && !lines.some((l) => l.item_id === i.id));
+    setLines((s) => [...s, ...toAdd.map((i) => ({ item_id: i.id, name: i.name, sku: i.sku, company: i.company, in_wh: i.wh_qty, qty: "1", price: String(i.unit_price || ""), mfg: "", exp: "" }))]);
+  }
+  const set = (id: string, k: keyof RcvLine, v: string) => setLines((s) => s.map((l) => l.item_id === id ? { ...l, [k]: v } : l));
+  const remove = (id: string) => setLines((s) => s.filter((l) => l.item_id !== id));
+
+  const valid = lines.filter((l) => Number(l.qty) > 0);
+  const total = valid.reduce((s, l) => s + Number(l.qty) * (Number(l.price) || 0), 0);
+
+  async function submit() {
+    if (valid.length === 0) { alert("Add at least one item with a quantity."); return; }
     setBusy(true);
     try {
-      const ref = await receive(sel.id, Number(qty) || 0, price === "" ? null : Number(price), supplier.trim() || null);
-      flash(`Received into warehouse — ${ref}`);
-      setSelId(null); setQty(""); setPrice(""); setSupplier("");
+      let billPath: string | null = null, fileName: string | null = null;
+      if (bill) {
+        const up = await uploadBill(bill, vendor || "misc");
+        billPath = up.path; fileName = up.fileName;
+      }
+      const grn = await receiveBatch(vendor.trim() || null, billPath, fileName,
+        valid.map((l) => ({ item_id: l.item_id, qty: Number(l.qty), unit_price: l.price === "" ? null : Number(l.price), mfg: l.mfg || null, exp: l.exp || null })));
+      flash(`Received into warehouse — ${grn}${billPath ? " (bill uploaded)" : ""}`);
+      setLines([]); setVendor(""); setBill(null);
       await onChanged();
     } catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
   }
-  const recent = reports.filter((r) => r.type === "Receipt").slice(0, 12);
-  const priceChanged = sel && price !== "" && Number(price) !== sel.unit_price;
+
+  const recent = reports.filter((r) => r.type === "Receipt").slice(0, 15);
   return (
     <>
-      <div className="hint">Record stock arriving into the Main Warehouse. Pick an item, enter the quantity and invoice price, and <b>Add</b> — it is logged in Reports with the date, quantity, price and your name.</div>
-      <div className="grid2">
-        <div className="panel">
-          <div className="ph"><h3>1 · Choose item</h3></div>
-          <div style={{ padding: "12px 14px" }}>
-            <div className="search" style={{ width: "100%" }}><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items…" /></div>
-          </div>
-          <div className="tablewrap" style={{ maxHeight: 360 }}>
-            {rows.length === 0 ? <div className="empty">No items.</div> : rows.map((i) => (
-              <button key={i.id} onClick={() => choose(i)}
-                className="dnrow" style={{ width: "100%", textAlign: "left", background: i.id === selId ? "var(--brand-soft)" : "none", border: "none", borderBottom: "1px dashed var(--line2)", padding: "9px 14px", cursor: "pointer", fontFamily: "inherit" }}>
-                <span>{i.name}<div className="sub">{i.sku}{i.company ? ` · ${i.company}` : ""}</div></span>
-                <b style={{ color: "var(--mut)" }}>{num(i.wh_qty)} in WH</b>
-              </button>
-            ))}
-          </div>
+      <div className="hint">Receive stock into the Main Warehouse. Pick the <b>company (vendor)</b>, add the items you received with quantity, invoice price, and (where it matters) <b>MFG / EXP</b> dates, attach the <b>bill</b>, and submit. The bill is filed by company with the date, and the receipt is logged with amounts.</div>
+
+      <div className="toolbar">
+        <div className="field" style={{ minWidth: 260, margin: 0 }}>
+          <label>Company / vendor</label>
+          <input list="rcv-vendors" value={vendor} onChange={(e) => setVendor(e.target.value)} placeholder="Pick or type company…" />
+          <datalist id="rcv-vendors">{vendors.map((v) => <option key={v.id} value={v.name} />)}</datalist>
         </div>
-        <div className="panel">
-          <div className="ph"><h3>2 · Receipt details</h3></div>
-          <div style={{ padding: 18 }}>
-            {!sel ? <div className="empty">Pick an item on the left to receive it into the warehouse.</div> : (
-              <>
-                <div className="sub" style={{ marginBottom: 14 }}><b style={{ color: "var(--ink)" }}>{sel.name}</b> · {sel.sku} · {num(sel.wh_qty)} in WH · last price {money(sel.unit_price)}</div>
-                <div className="field"><label>Quantity received</label><input autoFocus type="number" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="0" /></div>
-                <div className="field"><label>Invoice price (per pack)</label><input type="number" value={price} onChange={(e) => setPrice(e.target.value)} /></div>
-                <div className="field"><label>Supplier (optional)</label><input value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="e.g. Metro, Joria Bazar" /></div>
-                {priceChanged && <div className="ferr" style={{ color: "var(--amber)" }}>Price change — the item rate updates to {money(Number(price))} and is logged in Reports.</div>}
-                <button className="btn" style={{ marginTop: 6 }} disabled={busy || !(Number(qty) > 0)} onClick={add}><PackagePlus size={15} /> Add to warehouse</button>
-              </>
+        <button className="btn sec" style={{ alignSelf: "end" }} disabled={!vendor.trim()} onClick={addAllForVendor}><Plus size={14} /> Add all this company&apos;s items</button>
+        <div className="spacer" />
+        <div className="wh-pill" style={{ alignSelf: "end" }}><span className="d" /> {valid.length} items · {money(total)}</div>
+      </div>
+
+      <div className="panel">
+        <div className="ph">
+          <h3>Items received</h3>
+          <div style={{ position: "relative" }}>
+            <button className="btn sec" onClick={() => setShowAdd((v) => !v)}><Plus size={14} /> Add item</button>
+            {showAdd && (
+              <div className="bellpop" style={{ right: 0, width: 340 }}>
+                <div style={{ padding: 10 }}><div className="search" style={{ width: "100%" }}><Search size={14} /><input autoFocus value={addQ} onChange={(e) => setAddQ(e.target.value)} placeholder="Find item…" /></div></div>
+                <div style={{ maxHeight: 280, overflow: "auto" }}>
+                  {addable.map((i) => <button key={i.id} className="bellitem" onClick={() => addItem(i)}><div className="t">{i.name}<span>{i.sku}{i.company ? ` · ${i.company}` : ""} · {num(i.wh_qty)} in WH</span></div></button>)}
+                  {addQ && addable.length === 0 && <div className="empty">No match.</div>}
+                </div>
+              </div>
             )}
           </div>
         </div>
+        <div className="tablewrap" style={{ maxHeight: "48vh" }}>
+          {lines.length === 0 ? <div className="empty">No items yet. Use “Add item”, or pick a company and “Add all this company’s items”.</div> : (
+            <table>
+              <thead><tr><th>Item</th><th className="num" style={{ width: 90 }}>Qty</th><th className="num" style={{ width: 110 }}>Unit price</th><th style={{ width: 140 }}>MFG date</th><th style={{ width: 140 }}>EXP date</th><th className="num" style={{ width: 90 }}>Amount</th><th></th></tr></thead>
+              <tbody>{lines.map((l) => (
+                <tr key={l.item_id}>
+                  <td className="strong">{l.name}<div className="sub">{l.sku}{l.company ? ` · ${l.company}` : ""} · {num(l.in_wh)} in WH</div></td>
+                  <td className="num"><input className="qtyinput" type="number" min="0" value={l.qty} onChange={(e) => set(l.item_id, "qty", e.target.value)} /></td>
+                  <td className="num"><input className="qtyinput" style={{ width: 90 }} type="number" min="0" value={l.price} onChange={(e) => set(l.item_id, "price", e.target.value)} /></td>
+                  <td><input type="date" value={l.mfg} onChange={(e) => set(l.item_id, "mfg", e.target.value)} style={{ width: 130 }} /></td>
+                  <td><input type="date" value={l.exp} onChange={(e) => set(l.item_id, "exp", e.target.value)} style={{ width: 130 }} /></td>
+                  <td className="num strong">{money(Number(l.qty) * (Number(l.price) || 0))}</td>
+                  <td className="act"><button className="btn sm danger" title="Remove" onClick={() => remove(l.item_id)}><Trash2 size={13} /></button></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
       </div>
+
+      <div className="toolbar">
+        <label className="btn sec" style={{ cursor: "pointer" }}>
+          <Paperclip size={14} /> {bill ? "Change bill" : "Attach bill"}
+          <input type="file" accept="image/*,application/pdf" style={{ display: "none" }} onChange={(e) => setBill(e.target.files?.[0] ?? null)} />
+        </label>
+        {bill && <span className="sub" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>{bill.name} <button onClick={() => setBill(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--mut2)", display: "inline-flex" }}><X size={13} /></button></span>}
+        <div className="spacer" />
+        <button className="btn" disabled={busy || valid.length === 0} onClick={submit}><PackagePlus size={15} /> {busy ? "Receiving…" : "Receive into warehouse"}</button>
+      </div>
+
       <div className="panel" style={{ marginTop: 14 }}>
         <div className="ph"><h3>Recent receipts</h3><span className="sub2">Latest goods-in records</span></div>
         <div className="tablewrap">
           {recent.length === 0 ? <div className="empty">No receipts recorded yet.</div> : (
             <table>
-              <thead><tr><th>Date</th><th>Item</th><th className="num">Qty × price</th><th className="num">Total</th><th>Ref</th><th>By</th></tr></thead>
+              <thead><tr><th>Date</th><th>Item</th><th className="num">Qty × price</th><th className="num">Total</th><th>MFG</th><th>EXP</th><th>Company · GRN</th><th>Bill</th></tr></thead>
               <tbody>{recent.map((r) => (
                 <tr key={r.id}>
                   <td className="sub">{fmtDate(r.ts)}</td>
                   <td className="strong">{r.items?.name}</td>
                   <td className="num">{num(r.qty)} × {money(r.unit_price)}</td>
                   <td className="num">{money(r.total)}</td>
-                  <td className="sub">{r.ref ?? ""}{r.supplier ? ` · ${r.supplier}` : ""}</td>
-                  <td className="sub">{r.by_user ?? "—"}</td>
+                  <td className="sub">{r.mfg_date ?? "—"}</td>
+                  <td className="sub">{r.exp_date ?? "—"}</td>
+                  <td className="sub">{r.vendor ?? r.supplier ?? "—"}{r.ref ? ` · ${r.ref}` : ""}</td>
+                  <td>{r.bill_path ? <BillLink path={r.bill_path} /> : <span className="sub">—</span>}</td>
                 </tr>
               ))}</tbody>
             </table>
@@ -439,6 +489,14 @@ function ReceiveTab({ items, reports, onChanged, flash }: {
       </div>
     </>
   );
+}
+
+function BillLink({ path }: { path: string }) {
+  async function open() {
+    const url = await billUrl(path);
+    if (url) window.open(url, "_blank"); else alert("Could not open bill.");
+  }
+  return <button className="btn sm sec" onClick={open}><ExternalLink size={12} /> View</button>;
 }
 
 // ---- Requisitions ----------------------------------------------------------
