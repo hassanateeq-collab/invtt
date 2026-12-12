@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { ClipboardList, CheckCircle2, Check, X, ClipboardCheck, Coins } from "lucide-react";
 import type { Profile, Requisition, Notification, BranchInventory } from "@/lib/types";
 import { fetchRequisitions, fetchNotifications, requisitionDecide, notificationsMarkSeen, signOut, fetchBranchInventory } from "@/lib/api";
-import { num, fmtDate, Badge, Toast, ReqTimeline, NotifBell } from "@/lib/ui";
+import { num, fmtDate, Badge, Toast, ReqTimeline, NotifBell, InstallApp } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 import { CostingTab } from "@/components/AdminApp";
 
@@ -47,7 +47,8 @@ export function ApproverApp({ profile }: { profile: Profile }) {
   ];
 
   const bell = (
-    <div className="spacer-top">
+    <div className="spacer-top" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <InstallApp />
       <NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }}
         onItemClick={() => setTab("pending")} />
     </div>

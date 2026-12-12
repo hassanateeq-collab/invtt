@@ -3,7 +3,7 @@ import { useEffect, useState, useCallback } from "react";
 import { PackageCheck, UserCheck, Check, ClipboardList } from "lucide-react";
 import type { Profile, Requisition, Receiver, ReqLine, Notification } from "@/lib/types";
 import { fetchRequisitions, fetchReceivers, receiverCheckout, signOut, fetchNotifications, notificationsMarkSeen } from "@/lib/api";
-import { num, fmtDate, Modal, Badge, Toast, NotifBell } from "@/lib/ui";
+import { num, fmtDate, Modal, Badge, Toast, NotifBell, InstallApp } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 export function ReceiverApp({ profile }: { profile: Profile }) {
@@ -36,7 +36,7 @@ export function ReceiverApp({ profile }: { profile: Profile }) {
   return (
     <Shell brandSub={`${branch} · Receiver`} groups={groups} active="collect" onNav={() => {}}
       whoName={profile.full_name ?? `${branch} Receiver`} whoSub={profile.email ?? "Receiver"} onSignOut={() => signOut()}
-      title="Warehouse check-in" topRight={<><div className="spacer-top" /><NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }} /><div className="wh-pill"><span className="d" /> {branch}</div></>}>
+      title="Warehouse check-in" topRight={<><div className="spacer-top" /><InstallApp /><NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }} /><div className="wh-pill"><span className="d" /> {branch}</div></>}>
       {/* Check-in: pick who is receiving */}
       <div className="panel" style={{ marginBottom: 14 }}>
         <div className="ph"><h3><UserCheck size={16} style={{ verticalAlign: "-3px", marginRight: 6 }} />Check in</h3>

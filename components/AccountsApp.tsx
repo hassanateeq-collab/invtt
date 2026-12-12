@@ -2,8 +2,8 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { Warehouse, ShoppingCart, Search, Download, Printer, FileText, Coins, PackageCheck, Check, X, ExternalLink } from "lucide-react";
 import type { Profile, ItemWH, PurchaseRow, PurchaseOrder, Notification, ReceiveBatch } from "@/lib/types";
-import { fetchItemsWH, fetchPurchaseOrder, fetchPurchaseOrders, signOut, fetchNotifications, notificationsMarkSeen, fetchReceiveBatches, billDecide, billContent } from "@/lib/api";
-import { money, num, fmtDate, Toast, csvDownload, NotifBell, Badge } from "@/lib/ui";
+import { fetchItemsWH, fetchPurchaseOrder, fetchPurchaseOrders, signOut, fetchNotifications, notificationsMarkSeen, fetchReceiveBatches, billDecide } from "@/lib/api";
+import { money, num, fmtDate, Toast, csvDownload, NotifBell, Badge, BillViewer, InstallApp } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 import { PODocument, CostingTab } from "@/components/AdminApp";
 
@@ -44,7 +44,7 @@ export function AccountsApp({ profile }: { profile: Profile }) {
   return (
     <Shell brandSub="Accounts" groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? "Accounts"} whoSub={profile.email ?? "Accounts"} onSignOut={() => signOut()}
-      title={TITLES[tab]} topRight={<><div className="spacer-top" /><NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }} onItemClick={() => setTab("pos")} /><div className="wh-pill"><span className="d" /> Accounts</div></>}>
+      title={TITLES[tab]} topRight={<><div className="spacer-top" /><InstallApp /><NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }} onItemClick={() => setTab("pos")} /><div className="wh-pill"><span className="d" /> Accounts</div></>}>
       {tab === "receiving" && <ReceivingView batches={batches} onChanged={refresh} flash={flash} />}
       {tab === "stock" && <StockView items={items} />}
       {tab === "purchase" && <PurchaseView rows={purchase} />}
@@ -55,22 +55,11 @@ export function AccountsApp({ profile }: { profile: Profile }) {
   );
 }
 
-async function openBill(id: string) {
-  try {
-    const b = await billContent(id);
-    if (b?.content_b64) {
-      const bin = atob(b.content_b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      window.open(URL.createObjectURL(new Blob([bytes], { type: b.mime || "application/octet-stream" })), "_blank");
-    } else if (b?.drive_link) { window.open(b.drive_link, "_blank"); }
-    else alert("No bill file found for this receipt.");
-  } catch (e) { alert(e instanceof Error ? e.message : "Failed to open bill"); }
-}
 const billTone = (s: string | null) => s === "Approved" ? "green" : s === "Rejected" ? "red" : "amber";
 
 function ReceivingView({ batches, onChanged, flash }: { batches: ReceiveBatch[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const [billView, setBillView] = useState<string | null>(null);
   async function decide(id: string, action: "approve" | "reject") {
     let reason: string | null = null;
     if (action === "reject") { reason = window.prompt("Reason for rejecting this bill?") || ""; if (!reason.trim()) return; }
@@ -93,7 +82,7 @@ function ReceivingView({ batches, onChanged, flash }: { batches: ReceiveBatch[];
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               {b.bill_id ? <Badge tone={billTone(b.bill_status) as "amber"}>{b.bill_status}</Badge> : <Badge tone="gray">No bill</Badge>}
-              {b.bill_id && <button className="btn sm sec" onClick={() => openBill(b.bill_id!)}><ExternalLink size={12} /> View bill</button>}
+              {b.bill_id && <button className="btn sm sec" onClick={() => setBillView(b.bill_id!)}><ExternalLink size={12} /> View bill</button>}
             </div>
           </div>
           <div className="tablewrap">
@@ -120,6 +109,7 @@ function ReceivingView({ batches, onChanged, flash }: { batches: ReceiveBatch[];
           </div>
         </div>
       ))}
+      {billView && <BillViewer id={billView} onClose={() => setBillView(null)} />}
     </>
   );
 }

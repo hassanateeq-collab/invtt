@@ -1,7 +1,9 @@
 "use client";
 import { X, Bell, BellRing } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ZoomIn, ZoomOut, Download, ExternalLink } from "lucide-react";
 import { enablePush, ring, primeAudio, pushPermission, registerSW } from "@/lib/push";
+import { billContent } from "@/lib/api";
 
 export const money = (n: number | null | undefined) => "Rs " + Math.round(Number(n) || 0).toLocaleString();
 export const num = (n: number | null | undefined) => (Number(n) || 0).toLocaleString();
@@ -78,6 +80,55 @@ export function Modal({ title, onClose, children, footer, wide }: {
         <div className="mh">{title}<button onClick={onClose}><X size={18} /></button></div>
         <div className="mb">{children}</div>
         {footer && <div className="mf">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+// Zoomable, downloadable bill viewer (pop-up over the app).
+export function BillViewer({ id, onClose }: { id: string; onClose: () => void }) {
+  const [data, setData] = useState<{ content_b64: string | null; mime: string | null; file_name: string | null; drive_link: string | null } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [scale, setScale] = useState(1);
+  useEffect(() => { let on = true; billContent(id).then((d) => { if (on) setData(d); }).catch((e) => { if (on) setErr(e instanceof Error ? e.message : "Failed to load bill"); }); return () => { on = false; }; }, [id]);
+  const url = useMemo(() => {
+    if (!data?.content_b64) return null;
+    try { const bin = atob(data.content_b64); const b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); return URL.createObjectURL(new Blob([b], { type: data.mime || "application/octet-stream" })); }
+    catch { return null; }
+  }, [data]);
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  const isPdf = (data?.mime || "").includes("pdf");
+  function download() {
+    if (url) { const a = document.createElement("a"); a.href = url; a.download = data?.file_name || "bill"; document.body.appendChild(a); a.click(); a.remove(); }
+    else if (data?.drive_link) window.open(data.drive_link, "_blank");
+  }
+  return (
+    <div className="overlay" onClick={onClose} style={{ alignItems: "stretch" }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ margin: "auto", width: "min(960px, 96vw)", height: "min(92vh, 900px)", background: "var(--panel)", borderRadius: 12, overflow: "hidden", display: "flex", flexDirection: "column", border: "1px solid var(--line)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", borderBottom: "1px solid var(--line2)" }}>
+          <b style={{ fontSize: 14, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{data?.file_name || "Bill"}</b>
+          {!isPdf && url && <>
+            <button className="btn sm sec" title="Zoom out" onClick={() => setScale((s) => Math.max(0.25, +(s - 0.25).toFixed(2)))}><ZoomOut size={14} /></button>
+            <span className="sub" style={{ minWidth: 44, textAlign: "center" }}>{Math.round(scale * 100)}%</span>
+            <button className="btn sm sec" title="Zoom in" onClick={() => setScale((s) => Math.min(6, +(s + 0.25).toFixed(2)))}><ZoomIn size={14} /></button>
+            <button className="btn sm sec" onClick={() => setScale(1)}>Reset</button>
+          </>}
+          <button className="btn sm sec" onClick={download}><Download size={14} /> Download</button>
+          <button className="btn sm sec" onClick={onClose}><X size={15} /></button>
+        </div>
+        <div style={{ flex: 1, overflow: "auto", background: "#111", display: "flex" }}>
+          {err ? <div className="empty" style={{ margin: "auto", color: "#fff" }}>{err}</div>
+            : !data ? <div className="empty" style={{ margin: "auto", color: "#fff" }}>Loading…</div>
+            : isPdf && url ? <iframe src={url} title="bill" style={{ width: "100%", height: "100%", border: 0, background: "#fff" }} />
+            : url ? (
+              <div style={{ margin: "auto", padding: 16 }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={url} alt={data.file_name || "bill"} style={{ transform: `scale(${scale})`, transformOrigin: "center top", display: "block", maxWidth: "100%" }} />
+              </div>
+            )
+            : data.drive_link ? <button className="btn" style={{ margin: "auto" }} onClick={() => window.open(data.drive_link!, "_blank")}><ExternalLink size={15} /> Open bill in Google Drive</button>
+            : <div className="empty" style={{ margin: "auto", color: "#fff" }}>No bill file found.</div>}
+        </div>
       </div>
     </div>
   );

@@ -8,10 +8,10 @@ import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, Report
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
   fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail,
-  itemUpsert, itemDelete, itemsImport, stockAdjust, receiveBatch, fileToBill, billContent, dispatchCreate, dispatchSend, signOut,
+  itemUpsert, itemDelete, itemsImport, stockAdjust, receiveBatch, fileToBill, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
-import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell, cx } from "@/lib/ui";
+import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell, cx, BillViewer, InstallApp } from "@/lib/ui";
 import type { Notification, PurchaseOrder, CostingRow, CostingDetail, BranchSpendRow, BranchSpendDetail } from "@/lib/types";
 import { Shell, type NavGroup } from "@/components/Shell";
 
@@ -93,7 +93,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
     <Shell brandSub="Admin · Warehouse" groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? "Admin"} whoSub={profile.email ?? "Administrator"} onSignOut={() => signOut()}
       title={TITLES[tab]}
-      topRight={<><div className="spacer-top" />{bell}<div className="wh-pill"><span className="d" /> Main Warehouse</div></>}>
+      topRight={<><div className="spacer-top" /><InstallApp />{bell}<div className="wh-pill"><span className="d" /> Main Warehouse</div></>}>
       {tab === "dashboard" && <Dashboard items={items} reqs={reqs} dispatches={dispatches} />}
       {tab === "warehouse" && <WarehouseTab items={items} options={options} onChanged={refresh} flash={flash} />}
       {tab === "whdaily" && <WhDailyTab flash={flash} tz={cfg.timezone || "Asia/Karachi"} />}
@@ -535,20 +535,13 @@ function ReceiveTab({ items, reports, vendors, locations, onChanged, flash }: {
 }
 
 function BillLink({ id }: { id: string }) {
-  const [busy, setBusy] = useState(false);
-  async function open() {
-    setBusy(true);
-    try {
-      const b = await billContent(id);
-      if (!b?.content_b64) { alert("Could not open bill."); return; }
-      const bin = atob(b.content_b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      const blob = new Blob([bytes], { type: b.mime || "application/octet-stream" });
-      window.open(URL.createObjectURL(blob), "_blank");
-    } catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
-  }
-  return <button className="btn sm sec" disabled={busy} onClick={open}><ExternalLink size={12} /> View</button>;
+  const [view, setView] = useState(false);
+  return (
+    <>
+      <button className="btn sm sec" onClick={() => setView(true)}><ExternalLink size={12} /> View</button>
+      {view && <BillViewer id={id} onClose={() => setView(false)} />}
+    </>
+  );
 }
 
 // ---- Requisitions ----------------------------------------------------------
