@@ -275,3 +275,25 @@ export interface CostingDetail {
   ref: string | null;
   by_user: string | null;
 }
+
+export interface ReceiveBatchItem {
+  name: string;
+  sku: string;
+  qty: number | null;
+  unit_price: number | null;
+  total: number | null;
+  mfg: string | null;
+  exp: string | null;
+}
+export interface ReceiveBatch {
+  grn: string;
+  vendor: string | null;
+  received_by: string | null;
+  created_at: string;
+  bill_id: string | null;
+  bill_file: string | null;
+  bill_status: string | null;
+  bill_reason: string | null;
+  total: number;
+  items: ReceiveBatchItem[];
+}

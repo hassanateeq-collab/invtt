@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -95,11 +95,16 @@ export async function fileToBill(file: File): Promise<{ b64: string; mime: strin
   const b64 = await new Promise<string>((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1]); fr.onerror = rej; fr.readAsDataURL(file); });
   return { b64, mime: file.type || "application/octet-stream", name: file.name };
 }
-export async function billContent(id: string): Promise<{ content_b64: string; mime: string | null; file_name: string | null } | null> {
-  const { data, error } = await supabase.from("bills").select("content_b64,mime,file_name").eq("id", id).maybeSingle();
+export async function billContent(id: string): Promise<{ content_b64: string | null; mime: string | null; file_name: string | null; drive_link: string | null } | null> {
+  const { data, error } = await supabase.from("bills").select("content_b64,mime,file_name,drive_link").eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
-  return data as { content_b64: string; mime: string | null; file_name: string | null } | null;
+  return data as { content_b64: string | null; mime: string | null; file_name: string | null; drive_link: string | null } | null;
 }
+export async function fetchReceiveBatches(): Promise<ReceiveBatch[]> {
+  return rpc<ReceiveBatch[]>("receive_batches", { p_limit: 60 });
+}
+export const billDecide = (id: string, action: "approve" | "reject", reason: string | null = null) =>
+  rpc<void>("bill_decide", { p_id: id, p_action: action, p_reason: reason });
 export const whAdjust = (p_item: string, p_delta: number, p_note: string | null) =>
   rpc<string>("wh_adjust", { p_item, p_delta, p_note });
 export const issue = (p_item: string, p_qty: number, p_note: string | null) =>

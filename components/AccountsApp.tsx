@@ -1,27 +1,28 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback } from "react";
-import { Warehouse, ShoppingCart, Search, Download, Printer, FileText, Coins } from "lucide-react";
-import type { Profile, ItemWH, PurchaseRow, PurchaseOrder, Notification } from "@/lib/types";
-import { fetchItemsWH, fetchPurchaseOrder, fetchPurchaseOrders, signOut, fetchNotifications, notificationsMarkSeen } from "@/lib/api";
-import { money, num, fmtDate, Toast, csvDownload, NotifBell } from "@/lib/ui";
+import { Warehouse, ShoppingCart, Search, Download, Printer, FileText, Coins, PackageCheck, Check, X, ExternalLink } from "lucide-react";
+import type { Profile, ItemWH, PurchaseRow, PurchaseOrder, Notification, ReceiveBatch } from "@/lib/types";
+import { fetchItemsWH, fetchPurchaseOrder, fetchPurchaseOrders, signOut, fetchNotifications, notificationsMarkSeen, fetchReceiveBatches, billDecide, billContent } from "@/lib/api";
+import { money, num, fmtDate, Toast, csvDownload, NotifBell, Badge } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 import { PODocument, CostingTab } from "@/components/AdminApp";
 
-type Tab = "stock" | "purchase" | "pos" | "costing";
-const TITLES: Record<Tab, string> = { stock: "Warehouse stock", purchase: "Purchase order", pos: "Purchase orders", costing: "Costing · per-item spend" };
+type Tab = "receiving" | "stock" | "purchase" | "pos" | "costing";
+const TITLES: Record<Tab, string> = { receiving: "Receiving · approve bills", stock: "Warehouse stock", purchase: "Purchase order", pos: "Purchase orders", costing: "Costing · per-item spend" };
 
 export function AccountsApp({ profile }: { profile: Profile }) {
-  const [tab, setTab] = useState<Tab>("pos");
+  const [tab, setTab] = useState<Tab>("receiving");
   const [items, setItems] = useState<ItemWH[]>([]);
   const [purchase, setPurchase] = useState<PurchaseRow[]>([]);
   const [pos, setPos] = useState<PurchaseOrder[]>([]);
+  const [batches, setBatches] = useState<ReceiveBatch[]>([]);
   const [notifs, setNotifs] = useState<Notification[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [i, po, pol, n] = await Promise.all([fetchItemsWH(), fetchPurchaseOrder(), fetchPurchaseOrders(), fetchNotifications()]);
-    setItems(i); setPurchase(po); setPos(pol); setNotifs(n);
+    const [i, po, pol, rb, n] = await Promise.all([fetchItemsWH(), fetchPurchaseOrder(), fetchPurchaseOrders(), fetchReceiveBatches(), fetchNotifications()]);
+    setItems(i); setPurchase(po); setPos(pol); setBatches(rb); setNotifs(n);
   }, []);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -29,8 +30,10 @@ export function AccountsApp({ profile }: { profile: Profile }) {
     return () => clearInterval(t);
   }, [refresh]);
 
+  const pendingBills = batches.filter((b) => b.bill_id && b.bill_status === "Pending").length;
   const groups: NavGroup[] = [
     { group: "Accounts", items: [
+      { key: "receiving", label: "Receiving & bills", icon: <PackageCheck size={18} />, count: pendingBills, warn: true },
       { key: "pos", label: "Purchase orders", icon: <FileText size={18} />, count: pos.length },
       { key: "purchase", label: "Reorder needs", icon: <ShoppingCart size={18} />, count: purchase.length, warn: true },
       { key: "costing", label: "Costing", icon: <Coins size={18} /> },
@@ -42,12 +45,81 @@ export function AccountsApp({ profile }: { profile: Profile }) {
     <Shell brandSub="Accounts" groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? "Accounts"} whoSub={profile.email ?? "Accounts"} onSignOut={() => signOut()}
       title={TITLES[tab]} topRight={<><div className="spacer-top" /><NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }} onItemClick={() => setTab("pos")} /><div className="wh-pill"><span className="d" /> Accounts</div></>}>
+      {tab === "receiving" && <ReceivingView batches={batches} onChanged={refresh} flash={flash} />}
       {tab === "stock" && <StockView items={items} />}
       {tab === "purchase" && <PurchaseView rows={purchase} />}
       {tab === "pos" && <POsView pos={pos} />}
       {tab === "costing" && <CostingTab />}
       <Toast msg={toast} />
     </Shell>
+  );
+}
+
+async function openBill(id: string) {
+  try {
+    const b = await billContent(id);
+    if (b?.content_b64) {
+      const bin = atob(b.content_b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      window.open(URL.createObjectURL(new Blob([bytes], { type: b.mime || "application/octet-stream" })), "_blank");
+    } else if (b?.drive_link) { window.open(b.drive_link, "_blank"); }
+    else alert("No bill file found for this receipt.");
+  } catch (e) { alert(e instanceof Error ? e.message : "Failed to open bill"); }
+}
+const billTone = (s: string | null) => s === "Approved" ? "green" : s === "Rejected" ? "red" : "amber";
+
+function ReceivingView({ batches, onChanged, flash }: { batches: ReceiveBatch[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  async function decide(id: string, action: "approve" | "reject") {
+    let reason: string | null = null;
+    if (action === "reject") { reason = window.prompt("Reason for rejecting this bill?") || ""; if (!reason.trim()) return; }
+    setBusy(id);
+    try { await billDecide(id, action, reason); flash(action === "approve" ? "Bill approved" : "Bill rejected"); await onChanged(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); }
+    finally { setBusy(null); }
+  }
+  if (batches.length === 0) return <div className="panel"><div className="empty">No stock received yet. Receipts with their bills will appear here for approval.</div></div>;
+  return (
+    <>
+      <div className="hint">Each warehouse receipt (GRN) is listed with its items and the uploaded bill. Review the bill and <b>Approve</b> or <b>Reject</b> it — Altamash and Preha are notified of your decision.</div>
+      {batches.map((b) => (
+        <div className="panel" key={b.grn}>
+          <div className="ph">
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <h3>{b.grn}</h3>
+              <span className="sub2">{b.vendor ?? "—"} · {fmtDate(b.created_at)}{b.received_by ? ` · by ${b.received_by}` : ""} · {money(b.total)}</span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {b.bill_id ? <Badge tone={billTone(b.bill_status) as "amber"}>{b.bill_status}</Badge> : <Badge tone="gray">No bill</Badge>}
+              {b.bill_id && <button className="btn sm sec" onClick={() => openBill(b.bill_id!)}><ExternalLink size={12} /> View bill</button>}
+            </div>
+          </div>
+          <div className="tablewrap">
+            <table>
+              <thead><tr><th>Item</th><th className="num">Qty</th><th className="num">Unit price</th><th className="num">Amount</th><th>MFG</th><th>EXP</th></tr></thead>
+              <tbody>{b.items.map((it, i) => (
+                <tr key={i}>
+                  <td className="strong">{it.name}<div className="sub">{it.sku}</div></td>
+                  <td className="num">{num(it.qty)}</td>
+                  <td className="num sub">{it.unit_price != null ? money(it.unit_price) : "—"}</td>
+                  <td className="num strong">{money(it.total)}</td>
+                  <td className="sub">{it.mfg ?? "—"}</td>
+                  <td className="sub">{it.exp ?? "—"}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <div style={{ padding: "12px 18px", display: "flex", alignItems: "center", gap: 10 }}>
+            {b.bill_status === "Rejected" && b.bill_reason && <span className="sub" style={{ color: "var(--red)" }}>Rejected: {b.bill_reason}</span>}
+            <div className="spacer" />
+            {b.bill_id && b.bill_status !== "Approved" && <button className="btn" disabled={busy === b.bill_id} onClick={() => decide(b.bill_id!, "approve")}><Check size={15} /> Approve bill</button>}
+            {b.bill_id && b.bill_status !== "Rejected" && <button className="btn sec danger" disabled={busy === b.bill_id} onClick={() => decide(b.bill_id!, "reject")}><X size={15} /> Reject</button>}
+            {!b.bill_id && <span className="sub">No bill was attached to this receipt.</span>}
+          </div>
+        </div>
+      ))}
+    </>
   );
 }
 
