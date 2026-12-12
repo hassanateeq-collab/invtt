@@ -17,21 +17,31 @@ export default function Page() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  async function load() {
-    const { data } = await supabase.auth.getSession();
-    const has = !!data.session;
-    setSignedIn(has);
-    if (has) {
-      try { setProfile(await fetchProfile()); setErr(null); }
-      catch (e) { setErr(e instanceof Error ? e.message : "Could not load profile"); }
-    } else { setProfile(null); }
-    setReady(true);
-  }
-
   useEffect(() => {
-    load();
-    const { data: sub } = supabase.auth.onAuthStateChange(() => { load(); });
-    return () => sub.subscription.unsubscribe();
+    let mounted = true;
+    async function loadProfile() {
+      try { const p = await fetchProfile(); if (mounted) { setProfile(p); setErr(null); } }
+      catch (e) { if (mounted) setErr(e instanceof Error ? e.message : "Could not load profile"); }
+    }
+    // Initial check
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!mounted) return;
+      if (data.session) { setSignedIn(true); await loadProfile(); }
+      else { setSignedIn(false); setProfile(null); }
+      setReady(true);
+    });
+    // React to auth changes WITHOUT flipping to the login screen on token refreshes.
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mounted) return;
+      if (event === "SIGNED_OUT") { setSignedIn(false); setProfile(null); setReady(true); return; }
+      if (session) {
+        setSignedIn(true);
+        // only (re)load the profile on a genuine sign-in, not on every token refresh
+        if (event === "SIGNED_IN" || event === "INITIAL_SESSION") loadProfile();
+        setReady(true);
+      }
+    });
+    return () => { mounted = false; sub.subscription.unsubscribe(); };
   }, []);
 
   if (!ready) return <div className="login"><div className="sub">Loading…</div></div>;
