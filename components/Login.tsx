@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { signIn } from "@/lib/api";
+import { InstallApp } from "@/lib/ui";
 
 export function Login() {
   const [email, setEmail] = useState("");
@@ -35,6 +36,7 @@ export function Login() {
           <button type="submit" className="btn" disabled={busy} style={{ justifyContent: "center" }}>
             {busy ? "Signing in…" : "Sign in"}
           </button>
+          <InstallApp />
         </form>
       </div>
     </div>

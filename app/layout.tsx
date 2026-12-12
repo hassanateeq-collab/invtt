@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Supply Chain and Inventory",
   description: "Hamsun — supply chain & inventory portal. Stock is never typed, only movements are logged.",
-  icons: { icon: "/hamsun-logo.svg", shortcut: "/hamsun-logo.svg", apple: "/hamsun-logo.svg" },
+  icons: { icon: [{ url: "/icon-192.png", sizes: "192x192", type: "image/png" }, { url: "/hamsun-logo.svg", type: "image/svg+xml" }], shortcut: "/icon-192.png", apple: "/apple-touch-icon.png" },
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, title: "Hamsun Supply", statusBarStyle: "default" },
 };

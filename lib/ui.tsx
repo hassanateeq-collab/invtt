@@ -83,6 +83,30 @@ export function Modal({ title, onClose, children, footer, wide }: {
   );
 }
 
+// "Install app" button — uses the browser's install prompt when available,
+// otherwise shows short instructions (covers iOS Safari / already-installed).
+export function InstallApp() {
+  const [deferred, setDeferred] = useState<{ prompt: () => void } | null>(null);
+  const [installed, setInstalled] = useState(false);
+  useEffect(() => {
+    const onPrompt = (e: Event) => { e.preventDefault(); setDeferred(e as unknown as { prompt: () => void }); };
+    const onInstalled = () => { setInstalled(true); setDeferred(null); };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    window.addEventListener("appinstalled", onInstalled);
+    try { if (window.matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone) setInstalled(true); } catch { /* ignore */ }
+    return () => { window.removeEventListener("beforeinstallprompt", onPrompt); window.removeEventListener("appinstalled", onInstalled); };
+  }, []);
+  if (installed) return null;
+  function click() {
+    if (deferred) { deferred.prompt(); return; }
+    const iOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    alert(iOS
+      ? "To install: tap the Share button, then “Add to Home Screen”."
+      : "To install: open your browser menu (⋮) and choose “Install app” or “Add to Home screen”.");
+  }
+  return <button type="button" className="btn sec" style={{ justifyContent: "center" }} onClick={click}>⬇ Install app</button>;
+}
+
 type NotifItem = { id: string; title: string | null; body: string | null; created_at: string; seen: boolean };
 export function NotifBell({ items, onOpen, onItemClick }: {
   items: NotifItem[];

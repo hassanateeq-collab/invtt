@@ -277,6 +277,25 @@ export interface CostingDetail {
   by_user: string | null;
 }
 
+export interface BranchSpendRow {
+  item_id: string;
+  sku: string;
+  name: string;
+  category: string | null;
+  times: number;
+  total_qty: number;
+  total_spent: number;
+  last_ts: string | null;
+}
+export interface BranchSpendDetail {
+  ts: string;
+  source: string;
+  ref: string | null;
+  qty: number | null;
+  unit_cost: number | null;
+  value: number | null;
+}
+
 export interface ReceiveBatchItem {
   name: string;
   sku: string;

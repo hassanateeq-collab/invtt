@@ -7,12 +7,12 @@ import {
 import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
-  fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete,
+  fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail,
   itemUpsert, itemDelete, itemsImport, stockAdjust, receiveBatch, fileToBill, billContent, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell, cx } from "@/lib/ui";
-import type { Notification, PurchaseOrder, CostingRow, CostingDetail } from "@/lib/types";
+import type { Notification, PurchaseOrder, CostingRow, CostingDetail, BranchSpendRow, BranchSpendDetail } from "@/lib/types";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "dashboard" | "warehouse" | "whdaily" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "benchmark" | "purchase" | "costing" | "users" | "vendors" | "settings";
@@ -1036,47 +1036,58 @@ function PurchaseTab({ rows, items, vendors, pos, onChanged, flash }: {
   );
 }
 
+type CostDisplay = { item_id: string; name: string; sku: string; category: string | null; times: number; total_qty: number; total_spent: number; avg_price?: number | null; last_price?: number | null; last: string | null };
 export function CostingTab({ canDelete = false }: { canDelete?: boolean }) {
   const TZ = "Asia/Karachi";
   const daysAgo = (n: number) => { try { return new Date(Date.now() - n * 86400000).toLocaleDateString("en-CA", { timeZone: TZ }); } catch { return new Date(Date.now() - n * 86400000).toISOString().slice(0, 10); } };
   const monthStart = () => localToday(TZ).slice(0, 8) + "01";
   type Preset = "all" | "7" | "30" | "90" | "month" | "custom";
+  const [scope, setScope] = useState("WH"); // "WH" = warehouse purchases, else a branch code
+  const [branches, setBranches] = useState<{ code: string; name: string }[]>([]);
   const [preset, setPreset] = useState<Preset>("30");
   const [from, setFrom] = useState<string>(daysAgo(30));
   const [to, setTo] = useState<string>(localToday(TZ));
   const [q, setQ] = useState("");
-  const [rows, setRows] = useState<CostingRow[]>([]);
+  const [rows, setRows] = useState<CostDisplay[]>([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
-  const [details, setDetails] = useState<Record<string, CostingDetail[]>>({});
+  const [wdetails, setWDetails] = useState<Record<string, CostingDetail[]>>({});
+  const [bdetails, setBDetails] = useState<Record<string, BranchSpendDetail[]>>({});
+  const isWH = scope === "WH";
+
+  useEffect(() => { fetchLocations().then((ls) => setBranches(ls.filter((l) => !l.is_warehouse).map((l) => ({ code: l.code, name: l.name })))).catch(() => {}); }, []);
 
   function applyPreset(p: Preset) {
-    setPreset(p); setOpen(null); setDetails({});
+    setPreset(p); setOpen(null);
     const today = localToday(TZ);
     if (p === "all") { setFrom(""); setTo(""); }
     else if (p === "month") { setFrom(monthStart()); setTo(today); }
     else if (p !== "custom") { setFrom(daysAgo(Number(p))); setTo(today); }
   }
   const load = useCallback(async () => {
-    setLoading(true);
-    try { setRows(await fetchCosting(from || null, to || null)); setDetails({}); }
-    catch { /* ignore */ } finally { setLoading(false); }
-  }, [from, to]);
+    setLoading(true); setOpen(null); setWDetails({}); setBDetails({});
+    try {
+      if (scope === "WH") {
+        const d: CostingRow[] = await fetchCosting(from || null, to || null);
+        setRows(d.map((r) => ({ item_id: r.item_id, name: r.name, sku: r.sku, category: r.category, times: r.times, total_qty: r.total_qty, total_spent: r.total_spent, avg_price: r.avg_price, last_price: r.last_price, last: r.last_purchase })));
+      } else {
+        const d: BranchSpendRow[] = await fetchBranchSpend(scope, from || null, to || null);
+        setRows(d.map((r) => ({ item_id: r.item_id, name: r.name, sku: r.sku, category: r.category, times: r.times, total_qty: r.total_qty, total_spent: r.total_spent, last: r.last_ts })));
+      }
+    } catch { /* ignore */ } finally { setLoading(false); }
+  }, [from, to, scope]);
   useEffect(() => { load(); }, [load]);
 
-  const loadDetail = useCallback(async (id: string) => {
-    try { const d = await fetchCostingDetail(id, from || null, to || null); setDetails((s) => ({ ...s, [id]: d })); }
-    catch { setDetails((s) => ({ ...s, [id]: [] })); }
-  }, [from, to]);
   async function toggle(id: string) {
     if (open === id) { setOpen(null); return; }
     setOpen(id);
-    if (!details[id]) await loadDetail(id);
+    if (isWH) { if (!wdetails[id]) { try { const d = await fetchCostingDetail(id, from || null, to || null); setWDetails((s) => ({ ...s, [id]: d })); } catch { setWDetails((s) => ({ ...s, [id]: [] })); } } }
+    else { if (!bdetails[id]) { try { const d = await fetchBranchSpendDetail(scope, id, from || null, to || null); setBDetails((s) => ({ ...s, [id]: d })); } catch { setBDetails((s) => ({ ...s, [id]: [] })); } } }
   }
   async function removeReceipt(itemId: string, d: CostingDetail) {
     if (!d.ref) return;
     if (!confirm(`Delete received order ${d.ref}? This removes ${num(d.qty)} unit(s) from warehouse stock and cannot be undone.`)) return;
-    try { await receiptDelete(d.ref); await loadDetail(itemId); await load(); }
+    try { await receiptDelete(d.ref); const nd = await fetchCostingDetail(itemId, from || null, to || null); setWDetails((s) => ({ ...s, [itemId]: nd })); await load(); }
     catch (e) { alert(e instanceof Error ? e.message : "Failed to delete"); }
   }
 
@@ -1095,9 +1106,18 @@ export function CostingTab({ canDelete = false }: { canDelete?: boolean }) {
 
   return (
     <>
-      <div className="hint">Every item is listed below. Click a row to see <b>when</b> it was purchased, <b>how many times</b>, the price each time, and the <b>total cost</b> — for the date range you choose. Purchases come from warehouse receipts (GRN).</div>
+      <div className="hint">{isWH
+        ? <>Per-item <b>purchasing cost</b> — money spent buying stock into the warehouse (GRN receipts). Click a row for each buy with its price.</>
+        : <>Per-item <b>spend for this branch</b> — the value sent to it from the warehouse plus anything bought directly for it. Click a row to see each event.</>}</div>
       <div className="toolbar">
-        <div className="segbtns">
+        <div className="field" style={{ margin: 0, minWidth: 220 }}>
+          <label>Show spend for</label>
+          <select value={scope} onChange={(e) => setScope(e.target.value)}>
+            <option value="WH">Warehouse purchasing</option>
+            {branches.map((b) => <option key={b.code} value={b.code}>{b.name} branch</option>)}
+          </select>
+        </div>
+        <div className="segbtns" style={{ alignSelf: "end" }}>
           {presets.map((p) => <button key={p.v} className={cx("segbtn", preset === p.v && "on")} onClick={() => applyPreset(p.v)}>{p.label}</button>)}
         </div>
       </div>
@@ -1110,19 +1130,21 @@ export function CostingTab({ canDelete = false }: { canDelete?: boolean }) {
       <div className="toolbar">
         <div className="search"><Search size={14} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find an item…" /></div>
         <div className="spacer" />
-        <div className="wh-pill"><span className="d" /> {grandTimes} purchases · {money(grandSpent)} spent · {rangeLabel}</div>
+        <div className="wh-pill"><span className="d" /> {grandTimes} {isWH ? "purchases" : "events"} · {money(grandSpent)} {isWH ? "spent" : (scope + " spend")} · {rangeLabel}</div>
         <button className="btn sec" onClick={load}><Clock size={15} /> Refresh</button>
       </div>
       <div className="panel">
-        <div className="ph"><h3>Items</h3><span className="sub2">{shown.length}</span></div>
+        <div className="ph"><h3>{isWH ? "Items" : scope + " branch · spend by item"}</h3><span className="sub2">{shown.length}</span></div>
         <div className="tablewrap" style={{ maxHeight: "66vh" }}>
-          {loading ? <div className="empty">Loading…</div> : shown.length === 0 ? <div className="empty">No items.</div> : (
+          {loading ? <div className="empty">Loading…</div> : shown.length === 0 ? <div className="empty">{isWH ? "No items." : "No spend for this branch in this period."}</div> : (
             <table>
               <thead><tr>
                 <th style={{ width: 30 }}></th><th>Item</th>
-                <th className="num">Times bought</th><th className="num">Total qty</th>
-                <th className="num">Total spent</th><th className="num">Avg price</th>
-                <th className="num">Last price</th><th>Last purchase</th>
+                <th className="num">{isWH ? "Times bought" : "Events"}</th><th className="num">Total qty</th>
+                <th className="num">Total {isWH ? "spent" : "cost"}</th>
+                {isWH && <th className="num">Avg price</th>}
+                {isWH && <th className="num">Last price</th>}
+                <th>{isWH ? "Last purchase" : "Last activity"}</th>
               </tr></thead>
               <tbody>{shown.map((r) => (
                 <Fragment key={r.item_id}>
@@ -1132,30 +1154,49 @@ export function CostingTab({ canDelete = false }: { canDelete?: boolean }) {
                     <td className="num">{r.times > 0 ? <Badge tone="indigo">{r.times}×</Badge> : <span className="sub">—</span>}</td>
                     <td className="num">{r.times > 0 ? num(r.total_qty) : <span className="sub">—</span>}</td>
                     <td className="num strong">{r.times > 0 ? money(r.total_spent) : <span className="sub">—</span>}</td>
-                    <td className="num sub">{r.avg_price != null ? money(r.avg_price) : "—"}</td>
-                    <td className="num sub">{r.last_price != null ? money(r.last_price) : "—"}</td>
-                    <td className="sub">{r.last_purchase ? fmtDate(r.last_purchase) : "Never"}</td>
+                    {isWH && <td className="num sub">{r.avg_price != null ? money(r.avg_price) : "—"}</td>}
+                    {isWH && <td className="num sub">{r.last_price != null ? money(r.last_price) : "—"}</td>}
+                    <td className="sub">{r.last ? fmtDate(r.last) : "Never"}</td>
                   </tr>
                   {open === r.item_id && (
                     <tr>
-                      <td colSpan={8} style={{ padding: 0, background: "var(--bg)" }}>
-                        {!details[r.item_id] ? <div className="empty">Loading…</div>
-                          : details[r.item_id].length === 0 ? <div className="empty">No purchases in this period.</div> : (
-                          <table style={{ margin: 0 }}>
-                            <thead><tr><th>Date</th><th className="num">Qty</th><th className="num">Unit price</th><th className="num">Amount</th><th>Supplier</th><th>GRN</th><th>Received by</th>{canDelete && <th></th>}</tr></thead>
-                            <tbody>{details[r.item_id].map((d, i) => (
-                              <tr key={i}>
-                                <td className="strong">{fmtDate(d.ts)}</td>
-                                <td className="num">{num(d.qty)}</td>
-                                <td className="num">{d.unit_price != null ? money(d.unit_price) : "—"}</td>
-                                <td className="num strong">{money(d.total)}</td>
-                                <td className="sub">{d.supplier || "—"}</td>
-                                <td className="sub">{d.ref || "—"}</td>
-                                <td className="sub">{d.by_user || "—"}</td>
-                                {canDelete && <td className="act"><button className="btn sm danger" title="Delete this received order" onClick={(e) => { e.stopPropagation(); removeReceipt(r.item_id, d); }}><Trash2 size={13} /></button></td>}
-                              </tr>
-                            ))}</tbody>
-                          </table>
+                      <td colSpan={isWH ? 8 : 6} style={{ padding: 0, background: "var(--bg)" }}>
+                        {isWH ? (
+                          !wdetails[r.item_id] ? <div className="empty">Loading…</div>
+                            : wdetails[r.item_id].length === 0 ? <div className="empty">No purchases in this period.</div> : (
+                            <table style={{ margin: 0 }}>
+                              <thead><tr><th>Date</th><th className="num">Qty</th><th className="num">Unit price</th><th className="num">Amount</th><th>Supplier</th><th>GRN</th><th>Received by</th>{canDelete && <th></th>}</tr></thead>
+                              <tbody>{wdetails[r.item_id].map((d, i) => (
+                                <tr key={i}>
+                                  <td className="strong">{fmtDate(d.ts)}</td>
+                                  <td className="num">{num(d.qty)}</td>
+                                  <td className="num">{d.unit_price != null ? money(d.unit_price) : "—"}</td>
+                                  <td className="num strong">{money(d.total)}</td>
+                                  <td className="sub">{d.supplier || "—"}</td>
+                                  <td className="sub">{d.ref || "—"}</td>
+                                  <td className="sub">{d.by_user || "—"}</td>
+                                  {canDelete && <td className="act"><button className="btn sm danger" title="Delete this received order" onClick={(e) => { e.stopPropagation(); removeReceipt(r.item_id, d); }}><Trash2 size={13} /></button></td>}
+                                </tr>
+                              ))}</tbody>
+                            </table>
+                          )
+                        ) : (
+                          !bdetails[r.item_id] ? <div className="empty">Loading…</div>
+                            : bdetails[r.item_id].length === 0 ? <div className="empty">No spend in this period.</div> : (
+                            <table style={{ margin: 0 }}>
+                              <thead><tr><th>Date</th><th>Source</th><th>Ref</th><th className="num">Qty</th><th className="num">Unit cost</th><th className="num">Amount</th></tr></thead>
+                              <tbody>{bdetails[r.item_id].map((d, i) => (
+                                <tr key={i}>
+                                  <td className="strong">{fmtDate(d.ts)}</td>
+                                  <td className="sub">{d.source}</td>
+                                  <td className="sub">{d.ref || "—"}</td>
+                                  <td className="num">{num(d.qty)}</td>
+                                  <td className="num">{d.unit_cost != null ? money(d.unit_cost) : "—"}</td>
+                                  <td className="num strong">{money(d.value)}</td>
+                                </tr>
+                              ))}</tbody>
+                            </table>
+                          )
                         )}
                       </td>
                     </tr>
