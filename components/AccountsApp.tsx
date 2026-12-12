@@ -103,8 +103,12 @@ function ReceivingView({ batches, onChanged, flash }: { batches: ReceiveBatch[];
           <div style={{ padding: "12px 18px", display: "flex", alignItems: "center", gap: 10 }}>
             {b.bill_status === "Rejected" && b.bill_reason && <span className="sub" style={{ color: "var(--red)" }}>Rejected: {b.bill_reason}</span>}
             <div className="spacer" />
-            {b.bill_id && b.bill_status !== "Approved" && <button className="btn" disabled={busy === b.bill_id} onClick={() => decide(b.bill_id!, "approve")}><Check size={15} /> Approve bill</button>}
-            {b.bill_id && b.bill_status !== "Rejected" && <button className="btn sec danger" disabled={busy === b.bill_id} onClick={() => decide(b.bill_id!, "reject")}><X size={15} /> Reject</button>}
+            {b.bill_id && b.bill_status === "Pending" && <>
+              <button className="btn" disabled={busy === b.bill_id} onClick={() => decide(b.bill_id!, "approve")}><Check size={15} /> Approve bill</button>
+              <button className="btn sec danger" disabled={busy === b.bill_id} onClick={() => decide(b.bill_id!, "reject")}><X size={15} /> Reject</button>
+            </>}
+            {b.bill_id && b.bill_status === "Approved" && <span className="sub" style={{ color: "var(--green)" }}><Check size={14} style={{ verticalAlign: -2 }} /> Approved</span>}
+            {b.bill_id && b.bill_status === "Rejected" && <button className="btn sm sec" disabled={busy === b.bill_id} onClick={() => decide(b.bill_id!, "approve")}>Approve instead</button>}
             {!b.bill_id && <span className="sub">No bill was attached to this receipt.</span>}
           </div>
         </div>
