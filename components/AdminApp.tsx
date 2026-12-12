@@ -905,10 +905,11 @@ function BenchmarkTab({ items, benchmarks, onChanged, flash }: {
 }
 
 // ---- Purchase order builder ------------------------------------------------
-type POline = { item_id: string; name: string; sku: string; in_wh: number; unit_price: number; qty: string };
+type POline = { item_id: string; name: string; sku: string; company: string | null; in_wh: number; unit_price: number; qty: string };
 function PurchaseTab({ rows, items, vendors, pos, onChanged, flash }: {
   rows: PurchaseRow[]; items: ItemWH[]; vendors: Vendor[]; pos: PurchaseOrder[]; onChanged: () => Promise<void>; flash: (m: string) => void;
 }) {
+  const companyOf = useMemo(() => { const m = new Map(items.map((i) => [i.id, i.company])); return (id: string) => m.get(id) ?? null; }, [items]);
   const [lines, setLines] = useState<POline[]>([]);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [addQ, setAddQ] = useState("");
@@ -930,22 +931,22 @@ function PurchaseTab({ rows, items, vendors, pos, onChanged, flash }: {
   useEffect(() => {
     if (seeded.current || rows.length === 0) return;
     seeded.current = true;
-    setLines(rows.map((r) => ({ item_id: r.item_id, name: r.name, sku: r.sku, in_wh: r.in_wh, unit_price: r.unit_price, qty: String(r.suggested_order) })));
+    setLines(rows.map((r) => ({ item_id: r.item_id, name: r.name, sku: r.sku, company: companyOf(r.item_id), in_wh: r.in_wh, unit_price: r.unit_price, qty: String(r.suggested_order) })));
     setSel(new Set(rows.map((r) => r.item_id)));
-  }, [rows]);
+  }, [rows, companyOf]);
 
   const setQty = (id: string, v: string) => setLines((s) => s.map((l) => l.item_id === id ? { ...l, qty: v } : l));
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const removeLine = (id: string) => { setLines((s) => s.filter((l) => l.item_id !== id)); setSel((s) => { const n = new Set(s); n.delete(id); return n; }); };
   function addItem(i: ItemWH) {
     if (lines.some((l) => l.item_id === i.id)) return;
-    setLines((s) => [...s, { item_id: i.id, name: i.name, sku: i.sku, in_wh: i.wh_qty, unit_price: i.unit_price, qty: "1" }]);
+    setLines((s) => [...s, { item_id: i.id, name: i.name, sku: i.sku, company: i.company, in_wh: i.wh_qty, unit_price: i.unit_price, qty: "1" }]);
     setSel((s) => new Set(s).add(i.id));
     setShowAdd(false); setAddQ("");
   }
   const addable = useMemo(() => {
     const s = addQ.trim().toLowerCase(); if (!s) return [];
-    return items.filter((i) => !lines.some((l) => l.item_id === i.id) && (i.name + " " + i.sku).toLowerCase().includes(s)).slice(0, 8);
+    return items.filter((i) => !lines.some((l) => l.item_id === i.id) && (i.name + " " + i.sku + " " + (i.company ?? "")).toLowerCase().includes(s)).slice(0, 8);
   }, [items, lines, addQ]);
   const chosen = lines.filter((l) => sel.has(l.item_id) && Number(l.qty) > 0);
   const total = chosen.reduce((s, l) => s + Number(l.qty) * l.unit_price, 0);
@@ -968,7 +969,7 @@ function PurchaseTab({ rows, items, vendors, pos, onChanged, flash }: {
             </div>
           )}
         </div>
-        <button className="btn sec" onClick={() => { seeded.current = false; setLines(rows.map((r) => ({ item_id: r.item_id, name: r.name, sku: r.sku, in_wh: r.in_wh, unit_price: r.unit_price, qty: String(r.suggested_order) }))); setSel(new Set(rows.map((r) => r.item_id))); seeded.current = true; }}>Reset to reorder list</button>
+        <button className="btn sec" onClick={() => { seeded.current = false; setLines(rows.map((r) => ({ item_id: r.item_id, name: r.name, sku: r.sku, company: companyOf(r.item_id), in_wh: r.in_wh, unit_price: r.unit_price, qty: String(r.suggested_order) }))); setSel(new Set(rows.map((r) => r.item_id))); seeded.current = true; }}>Reset to reorder list</button>
         <div className="spacer" />
         <div className="wh-pill"><span className="d" /> {chosen.length} items · {money(total)}</div>
         <button className="btn" disabled={chosen.length === 0} onClick={() => setMakePO(true)}><ShoppingCart size={15} /> Create PO</button>
@@ -978,11 +979,12 @@ function PurchaseTab({ rows, items, vendors, pos, onChanged, flash }: {
         <div className="tablewrap" style={{ maxHeight: "60vh" }}>
           {lines.length === 0 ? <div className="empty">Nothing below reorder level. Use “Add item” to order anything manually.</div> : (
             <table>
-              <thead><tr><th style={{ width: 34 }}></th><th>Item</th><th className="num">In WH</th><th className="num">Order qty</th><th className="num">Unit price</th><th className="num">Amount</th><th></th></tr></thead>
+              <thead><tr><th style={{ width: 34 }}></th><th>Item</th><th>Company</th><th className="num">In WH</th><th className="num">Order qty</th><th className="num">Unit price</th><th className="num">Amount</th><th></th></tr></thead>
               <tbody>{lines.map((l) => (
                 <tr key={l.item_id} style={{ opacity: sel.has(l.item_id) ? 1 : .5 }}>
                   <td><input type="checkbox" checked={sel.has(l.item_id)} onChange={() => toggle(l.item_id)} style={{ width: 16, height: 16 }} /></td>
                   <td className="strong">{l.name}<div className="sub">{l.sku}</div></td>
+                  <td className="sub">{l.company ?? "—"}</td>
                   <td className="num"><span className="stockcell low">{num(l.in_wh)}</span></td>
                   <td className="num"><input className="qtyinput" type="number" min="0" value={l.qty} onChange={(e) => setQty(l.item_id, e.target.value)} /></td>
                   <td className="num sub">{money(l.unit_price)}</td>
