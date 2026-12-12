@@ -854,7 +854,7 @@ function BenchmarkTab({ items, benchmarks, onChanged, flash }: {
   const [busy, setBusy] = useState(false);
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
-    let list = items.filter((i) => (s ? (i.name + " " + i.sku + " " + (i.category ?? "")).toLowerCase().includes(s) : true));
+    let list = items.filter((i) => (s ? (i.name + " " + i.sku + " " + (i.category ?? "") + " " + (i.company ?? "")).toLowerCase().includes(s) : true));
     if (onlySet && !s) list = list.filter((i) => bm.has(i.id));
     return [...list].sort((a, b) => a.name.localeCompare(b.name));
   }, [items, q, onlySet, bm]);
@@ -885,11 +885,12 @@ function BenchmarkTab({ items, benchmarks, onChanged, flash }: {
       <div className="panel">
         <div className="tablewrap" style={{ maxHeight: "70vh" }}>
           <table>
-            <thead><tr><th>SKU</th><th>Item</th><th>Category</th><th className="num">In WH</th><th className="num">Monthly need</th><th className="num">Reorder at</th></tr></thead>
+            <thead><tr><th>SKU</th><th>Item</th><th>Company</th><th>Category</th><th className="num">In WH</th><th className="num">Monthly need</th><th className="num">Reorder at</th></tr></thead>
             <tbody>{rows.map((i) => (
               <tr key={i.id}>
                 <td className="mono sub">{i.sku}</td>
                 <td className="strong">{i.name}</td>
+                <td className="sub">{i.company ?? "—"}</td>
                 <td className="sub">{i.category ?? "—"}</td>
                 <td className="num sub">{num(i.wh_qty)}</td>
                 <td className="num"><input className="qtyinput" type="number" min="0" value={mVal(i.id)} onChange={(e) => setM(i.id, e.target.value)} placeholder="—" /></td>
