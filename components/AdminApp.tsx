@@ -1456,15 +1456,17 @@ function SchedulingPanel({ cfg, onChanged, flash }: { cfg: Record<string, string
     enforce_windows: cfg.enforce_windows ?? "true", require_inventory: cfg.require_inventory ?? "true",
   });
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setF({
+  const [dirty, setDirty] = useState(false);
+  // Re-seed from the live config only when the user isn't mid-edit (the app refreshes cfg every 2s).
+  useEffect(() => { if (dirty) return; setF({
     timezone: cfg.timezone ?? "Asia/Karachi", req_open: cfg.req_open ?? "11:00", req_close: cfg.req_close ?? "12:00",
     dispatch_open: cfg.dispatch_open ?? "13:00", dispatch_close: cfg.dispatch_close ?? "16:00",
     enforce_windows: cfg.enforce_windows ?? "true", require_inventory: cfg.require_inventory ?? "true",
-  }); }, [cfg]);
-  const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
+  }); }, [cfg, dirty]);
+  const set = (k: keyof typeof f, v: string) => { setDirty(true); setF((s) => ({ ...s, [k]: v })); };
   async function save() {
     setBusy(true);
-    try { for (const [k, v] of Object.entries(f)) await configSet(k, v); flash("Scheduling saved"); await onChanged(); }
+    try { for (const [k, v] of Object.entries(f)) await configSet(k, v); flash("Scheduling saved"); setDirty(false); await onChanged(); }
     catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
   }
   return (
