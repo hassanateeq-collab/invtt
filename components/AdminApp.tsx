@@ -101,7 +101,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "reports" && <ReportsTab reports={reports} />}
       {tab === "requisitions" && <RequisitionsTab reqs={reqs} dispatches={dispatches} onChanged={refresh} flash={flash} />}
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
-      {tab === "dispatches" && <DispatchesTab dispatches={dispatches} onChanged={refresh} flash={flash} />}
+      {tab === "dispatches" && <DispatchesTab dispatches={dispatches} reqs={reqs} onChanged={refresh} flash={flash} />}
       {tab === "usage" && <UsageTab usage={usage} locations={locations} />}
       {tab === "benchmark" && <BenchmarkTab items={items} benchmarks={benchmarks} onChanged={refresh} flash={flash} />}
       {tab === "purchase" && <PurchaseTab rows={purchase} items={items} vendors={vendors} pos={pos} onChanged={refresh} flash={flash} />}
@@ -642,9 +642,11 @@ function DispatchBuilder({ branch, branches, items, onClose, onSaved }: { branch
 }
 
 // ---- Dispatches ------------------------------------------------------------
-function DispatchesTab({ dispatches, onChanged, flash }: { dispatches: Dispatch[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+function DispatchesTab({ dispatches, reqs, onChanged, flash }: { dispatches: Dispatch[]; reqs: Requisition[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
   const [busy, setBusy] = useState(false);
+  const [printDN, setPrintDN] = useState<Dispatch | null>(null);
   async function send(id: string) { setBusy(true); try { const dn = await dispatchSend(id, null); flash(`Dispatched — ${dn}`); await onChanged(); } catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); } }
+  if (printDN) return <DNDocument d={printDN} req={reqs.find((r) => r.id === printDN.requisition_id) ?? null} onBack={() => setPrintDN(null)} />;
   if (dispatches.length === 0) return <div className="panel"><div className="empty">No dispatches yet.</div></div>;
   return (
     <>
@@ -652,7 +654,10 @@ function DispatchesTab({ dispatches, onChanged, flash }: { dispatches: Dispatch[
         <div className="panel" key={d.id}>
           <div className="ph">
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}><h3>{d.dn ?? d.ref}</h3><span className="sub2">→ {d.to_branch}{d.received_by ? ` · collected by ${d.received_by}` : ""}</span></div>
-            <Badge tone={dispTone(d.status) as "amber"}>{d.status}</Badge>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Badge tone={dispTone(d.status) as "amber"}>{d.status}</Badge>
+              <button className="btn sm sec" onClick={() => setPrintDN(d)}><Printer size={13} /> Print DN</button>
+            </div>
           </div>
           <div style={{ padding: "12px 18px" }}>
             {d.dispatch_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}</span><b>{num(l.qty)}</b></div>)}
@@ -661,6 +666,53 @@ function DispatchesTab({ dispatches, onChanged, flash }: { dispatches: Dispatch[
         </div>
       ))}
     </>
+  );
+}
+
+function DNDocument({ d, req, onBack }: { d: Dispatch; req: Requisition | null; onBack: () => void }) {
+  const sig = (role: string, name: string | null, when: string | null) => (
+    <div style={{ width: "48%", marginBottom: 26 }}>
+      <div style={{ borderBottom: "1px solid var(--ink)", height: 34, marginBottom: 4 }}>{name ? <span className="strong" style={{ fontSize: 13 }}>{name}</span> : ""}</div>
+      <div className="sub" style={{ fontSize: 11.5 }}>{role}{when ? ` · ${fmtDate(when)}` : ""}</div>
+    </div>
+  );
+  return (
+    <div className="usage-report">
+      <div className="toolbar no-print">
+        <button className="btn sec" onClick={onBack}><X size={15} /> Back</button>
+        <div className="spacer" />
+        <button className="btn" onClick={() => window.print()}><Printer size={15} /> Print / PDF</button>
+      </div>
+      <div className="po-doc">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 18 }}>
+          <div><h2 style={{ fontSize: 20, fontWeight: 800 }}>Hamsun Supply</h2><div className="sub">Dispatch Note</div></div>
+          <div style={{ textAlign: "right" }}><div className="strong" style={{ fontSize: 16 }}>{d.dn ?? d.ref}</div><div className="sub">{fmtDate(d.dispatched_at ?? d.created_at)}</div></div>
+        </div>
+        <div className="row2" style={{ marginBottom: 14 }}>
+          <div><div className="sub">To branch</div><div className="strong">{d.to_branch}</div></div>
+          <div><div className="sub">Requisition</div><div className="strong">{req?.ref ?? "—"}</div></div>
+        </div>
+        <div className="row2" style={{ marginBottom: 14 }}>
+          <div><div className="sub">Status</div><div className="strong">{d.status}</div></div>
+          <div><div className="sub">Collected by</div><div className="strong">{d.received_by ?? "—"}</div></div>
+        </div>
+        <table>
+          <thead><tr><th>#</th><th>Item</th><th>Packaging</th><th className="num">Qty</th></tr></thead>
+          <tbody>{d.dispatch_lines.map((l, i) => (
+            <tr key={l.id}><td className="sub">{i + 1}</td><td className="strong">{l.items?.name}<div className="sub">{l.items?.sku}</div></td>
+              <td className="sub">{l.items?.packaging ?? "—"}</td><td className="num strong">{num(l.qty)}</td></tr>
+          ))}</tbody>
+        </table>
+        {d.remarks && <div className="sub" style={{ marginTop: 12 }}>Remarks: {d.remarks}</div>}
+        <div style={{ marginTop: 34, fontWeight: 700, fontSize: 13 }}>Signatures</div>
+        <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", justifyContent: "space-between" }}>
+          {sig("Requested by (branch)", req?.raised_by ?? null, req?.created_at ?? null)}
+          {sig("Approved by (Preha · Approver)", null, req?.decided_at ?? null)}
+          {sig("Prepared / ready by (Warehouse)", req?.ready_by ?? null, req?.ready_at ?? null)}
+          {sig("Received by", d.received_by ?? null, d.received_at ?? d.dispatched_at ?? null)}
+        </div>
+      </div>
+    </div>
   );
 }
 
