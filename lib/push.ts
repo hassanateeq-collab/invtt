@@ -60,29 +60,31 @@ export function primeAudio() {
     if (ac.state === "suspended") ac.resume();
   } catch { /* ignore */ }
 }
-export function ring(times = 3) {
+// A single bell "strike": a fundamental plus inharmonic partials with a long exponential decay.
+function strike(ctx: AudioContext, t: number, fundamental: number, gainScale = 1) {
+  // bell-like inharmonic partials (ratio, relative loudness)
+  const partials: [number, number][] = [[1, 1], [2.0, 0.6], [2.76, 0.45], [5.4, 0.25], [8.1, 0.12]];
+  partials.forEach(([ratio, amp]) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(fundamental * ratio, t);
+    const peak = 0.9 * amp * gainScale;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + 0.006); // fast attack
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);                   // long ring-out
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(t); osc.stop(t + 1.7);
+  });
+}
+export function ring(times = 2) {
   try {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!ac) ac = new Ctx();
     if (ac.state === "suspended") ac.resume();
     const ctx = ac;
     const now = ctx.currentTime;
-    const notes = [880, 1320, 1760]; // A5, E6, A6 — bright + attention-grabbing
-    for (let r = 0; r < times; r++) {
-      const base = now + r * 0.55;
-      notes.forEach((f, i) => {
-        const t = base + i * 0.1;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "square";
-        osc.frequency.setValueAtTime(f, t);
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.exponentialRampToValueAtTime(0.9, t + 0.02); // loud
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
-        osc.connect(gain); gain.connect(ctx.destination);
-        osc.start(t); osc.stop(t + 0.24);
-      });
-    }
+    for (let r = 0; r < times; r++) strike(ctx, now + r * 0.6, 880, 1); // "ding-dong" double chime
   } catch { /* ignore */ }
-  try { if ("vibrate" in navigator) navigator.vibrate([300, 120, 300, 120, 300]); } catch { /* ignore */ }
+  try { if ("vibrate" in navigator) navigator.vibrate([250, 150, 250]); } catch { /* ignore */ }
 }

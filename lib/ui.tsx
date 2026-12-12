@@ -101,7 +101,7 @@ export function NotifBell({ items, onOpen, onItemClick }: {
   useEffect(() => {
     const top = items[0];
     if (topId.current === null) { topId.current = top ? top.id : ""; return; }
-    if (top && top.id !== topId.current && !top.seen) ring(3);
+    if (top && top.id !== topId.current && !top.seen) ring(2);
     topId.current = top ? top.id : "";
   }, [items]);
 
