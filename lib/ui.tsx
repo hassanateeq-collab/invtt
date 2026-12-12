@@ -11,7 +11,7 @@ export function fmtDate(iso: string | null | undefined) {
   if (!iso) return "";
   const d = new Date(iso);
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) + ", " +
-    d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: true });
 }
 
 // Local date (YYYY-MM-DD) and HH:MM in the configured timezone
