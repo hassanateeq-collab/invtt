@@ -395,9 +395,13 @@ function ReceiveTab({ items, reports, vendors, onChanged, flash }: {
   const [busy, setBusy] = useState(false);
 
   const addable = useMemo(() => {
-    const s = addQ.trim().toLowerCase(); if (!s) return items.slice(0, 8);
-    return items.filter((i) => (i.name + " " + i.sku + " " + (i.company ?? "")).toLowerCase().includes(s)).slice(0, 10);
-  }, [items, addQ]);
+    const v = vendor.trim().toLowerCase();
+    // When a company is chosen, only show that company's items.
+    const base = v ? items.filter((i) => (i.company ?? "").toLowerCase() === v) : items;
+    const s = addQ.trim().toLowerCase();
+    const list = s ? base.filter((i) => (i.name + " " + i.sku + " " + (i.company ?? "")).toLowerCase().includes(s)) : base;
+    return list.slice(0, 50);
+  }, [items, addQ, vendor]);
   function addItem(i: ItemWH) {
     if (lines.some((l) => l.item_id === i.id)) return;
     setLines((s) => [...s, { item_id: i.id, name: i.name, sku: i.sku, company: i.company, in_wh: i.wh_qty, qty: "1", price: String(i.unit_price || ""), mfg: "", exp: "" }]);
@@ -451,7 +455,7 @@ function ReceiveTab({ items, reports, vendors, onChanged, flash }: {
               <div style={{ padding: 10 }}><div className="search" style={{ width: "100%" }}><Search size={14} /><input autoFocus value={addQ} onChange={(e) => setAddQ(e.target.value)} placeholder="Find item…" /></div></div>
               <div style={{ maxHeight: 300, overflow: "auto" }}>
                 {addable.map((i) => <button key={i.id} className="bellitem" onClick={() => addItem(i)}><div className="t">{i.name}<span>{i.sku}{i.company ? ` · ${i.company}` : ""} · {num(i.wh_qty)} in WH</span></div></button>)}
-                {addQ && addable.length === 0 && <div className="empty">No match.</div>}
+                {addable.length === 0 && <div className="empty">{vendor.trim() ? `No items for “${vendor.trim()}”. Clear the company to search all items.` : "No match."}</div>}
               </div>
             </div>
           )}
