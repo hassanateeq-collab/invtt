@@ -8,7 +8,7 @@ import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, Report
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
   fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete,
-  itemUpsert, itemDelete, itemsImport, receiveBatch, fileToBill, billContent, dispatchCreate, dispatchSend, signOut,
+  itemUpsert, itemDelete, itemsImport, stockAdjust, receiveBatch, fileToBill, billContent, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
 import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell, cx } from "@/lib/ui";
@@ -165,6 +165,7 @@ function Dashboard({ items, reqs, dispatches }: { items: ItemWH[]; reqs: Requisi
 function WarehouseTab({ items, options, onChanged, flash }: { items: ItemWH[]; options: Option[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState<ItemWH | null>(null);
+  const [adjust, setAdjust] = useState<ItemWH | null>(null);
   const [addNew, setAddNew] = useState(false);
   const [importing, setImporting] = useState(false);
   const rows = useMemo(() => {
@@ -214,8 +215,9 @@ function WarehouseTab({ items, options, onChanged, flash }: { items: ItemWH[]; o
                     <td className="num">{money(i.wh_value)}</td>
                     <td>{i.low ? <Badge tone="red">Low</Badge> : <Badge tone="green">OK</Badge>}</td>
                     <td className="act">
-                      <button className="btn sm sec" onClick={() => setEdit(i)}><Pencil size={13} /></button>{" "}
-                      <button className="btn sm danger" onClick={() => del(i)}><Trash2 size={13} /></button>
+                      <button className="btn sm sec" title="Adjust quantity" onClick={() => setAdjust(i)}><SlidersHorizontal size={13} /></button>{" "}
+                      <button className="btn sm sec" title="Edit item" onClick={() => setEdit(i)}><Pencil size={13} /></button>{" "}
+                      <button className="btn sm danger" title="Delete / archive" onClick={() => del(i)}><Trash2 size={13} /></button>
                     </td>
                   </tr>
                 ))}
@@ -224,8 +226,35 @@ function WarehouseTab({ items, options, onChanged, flash }: { items: ItemWH[]; o
         </div>
       </div>
       {(addNew || edit) && <ItemModal item={edit} options={options} onClose={() => { setAddNew(false); setEdit(null); }} onSaved={async (m) => { setAddNew(false); setEdit(null); flash(m); await onChanged(); }} />}
+      {adjust && <AdjustModal item={adjust} onClose={() => setAdjust(null)} onSaved={async (m) => { setAdjust(null); flash(m); await onChanged(); }} />}
       {importing && <ImportModal onClose={() => setImporting(false)} onSaved={async (m) => { setImporting(false); flash(m); await onChanged(); }} />}
     </>
+  );
+}
+
+function AdjustModal({ item, onClose, onSaved }: { item: ItemWH; onClose: () => void; onSaved: (m: string) => void }) {
+  const [qty, setQty] = useState(String(item.wh_qty));
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const newQty = qty === "" ? item.wh_qty : Number(qty);
+  const delta = newQty - item.wh_qty;
+  async function save() {
+    if (qty === "" || Number(qty) < 0 || Number.isNaN(Number(qty))) { alert("Enter a valid quantity."); return; }
+    setBusy(true);
+    try { await stockAdjust(item.id, Number(qty), reason.trim() || null); onSaved(`${item.name} set to ${num(Number(qty))}`); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
+  }
+  return (
+    <Modal title="Adjust warehouse quantity" onClose={onClose}
+      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy || delta === 0} onClick={save}><Check size={15} /> Save adjustment</button></>}>
+      <div className="sub" style={{ marginBottom: 14 }}><b style={{ color: "var(--ink)" }}>{item.name}</b> · {item.sku}{item.company ? ` · ${item.company}` : ""}</div>
+      <div className="row2">
+        <div className="field"><label>Current in warehouse</label><input value={num(item.wh_qty)} disabled /></div>
+        <div className="field"><label>New quantity</label><input autoFocus type="number" min="0" value={qty} onChange={(e) => setQty(e.target.value)} /></div>
+      </div>
+      {delta !== 0 && <div className="hint" style={{ marginTop: 0 }}>Change of <b style={{ color: delta > 0 ? "var(--green)" : "var(--red)" }}>{delta > 0 ? "+" : ""}{num(delta)}</b> will be logged as an adjustment in Reports.</div>}
+      <div className="field"><label>Reason (optional)</label><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. stock count correction, damage, wastage" /></div>
+    </Modal>
   );
 }
 

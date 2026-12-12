@@ -70,6 +70,8 @@ export const itemDelete = (p_item: string) => rpc<string>("item_delete", { p_ite
 export const itemsImport = (rows: Record<string, unknown>[]) => rpc<number>("items_import", { p: rows });
 export const receive = (p_item: string, p_qty: number, p_unit_price: number | null, p_supplier: string | null) =>
   rpc<string>("receive", { p_item, p_qty, p_unit_price, p_supplier });
+export const stockAdjust = (itemId: string, newQty: number, reason: string | null) =>
+  rpc<void>("stock_adjust", { p_item: itemId, p_new_qty: newQty, p_reason: reason });
 
 export type ReceiveLine = { item_id: string; qty: number; unit_price: number | null; mfg: string | null; exp: string | null };
 export const receiveBatch = (vendor: string | null, billB64: string | null, billMime: string | null, fileName: string | null, lines: ReceiveLine[]) =>
