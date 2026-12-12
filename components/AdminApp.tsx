@@ -444,6 +444,18 @@ function ReceiveTab({ items, reports, vendors, onChanged, flash }: {
           <datalist id="rcv-vendors">{vendors.map((v) => <option key={v.id} value={v.name} />)}</datalist>
         </div>
         <button className="btn sec" style={{ alignSelf: "end" }} disabled={!vendor.trim()} onClick={addAllForVendor}><Plus size={14} /> Add all this company&apos;s items</button>
+        <div style={{ position: "relative", alignSelf: "end" }}>
+          <button className="btn sec" onClick={() => setShowAdd((v) => !v)}><Plus size={14} /> Add item</button>
+          {showAdd && (
+            <div className="bellpop" style={{ left: 0, width: 340 }}>
+              <div style={{ padding: 10 }}><div className="search" style={{ width: "100%" }}><Search size={14} /><input autoFocus value={addQ} onChange={(e) => setAddQ(e.target.value)} placeholder="Find item…" /></div></div>
+              <div style={{ maxHeight: 300, overflow: "auto" }}>
+                {addable.map((i) => <button key={i.id} className="bellitem" onClick={() => addItem(i)}><div className="t">{i.name}<span>{i.sku}{i.company ? ` · ${i.company}` : ""} · {num(i.wh_qty)} in WH</span></div></button>)}
+                {addQ && addable.length === 0 && <div className="empty">No match.</div>}
+              </div>
+            </div>
+          )}
+        </div>
         <div className="spacer" />
         <div className="wh-pill" style={{ alignSelf: "end" }}><span className="d" /> {valid.length} items · {money(total)}</div>
       </div>
@@ -451,18 +463,7 @@ function ReceiveTab({ items, reports, vendors, onChanged, flash }: {
       <div className="panel">
         <div className="ph">
           <h3>Items received</h3>
-          <div style={{ position: "relative" }}>
-            <button className="btn sec" onClick={() => setShowAdd((v) => !v)}><Plus size={14} /> Add item</button>
-            {showAdd && (
-              <div className="bellpop" style={{ right: 0, width: 340 }}>
-                <div style={{ padding: 10 }}><div className="search" style={{ width: "100%" }}><Search size={14} /><input autoFocus value={addQ} onChange={(e) => setAddQ(e.target.value)} placeholder="Find item…" /></div></div>
-                <div style={{ maxHeight: 280, overflow: "auto" }}>
-                  {addable.map((i) => <button key={i.id} className="bellitem" onClick={() => addItem(i)}><div className="t">{i.name}<span>{i.sku}{i.company ? ` · ${i.company}` : ""} · {num(i.wh_qty)} in WH</span></div></button>)}
-                  {addQ && addable.length === 0 && <div className="empty">No match.</div>}
-                </div>
-              </div>
-            )}
-          </div>
+          <span className="sub2">{lines.length} in list</span>
         </div>
         <div className="tablewrap" style={{ maxHeight: "48vh" }}>
           {lines.length === 0 ? <div className="empty">No items yet. Use “Add item”, or pick a company and “Add all this company’s items”.</div> : (
