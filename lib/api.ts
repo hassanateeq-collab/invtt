@@ -74,8 +74,8 @@ export const stockAdjust = (itemId: string, newQty: number, reason: string | nul
   rpc<void>("stock_adjust", { p_item: itemId, p_new_qty: newQty, p_reason: reason });
 
 export type ReceiveLine = { item_id: string; qty: number; unit_price: number | null; mfg: string | null; exp: string | null };
-export const receiveBatch = (vendor: string | null, billB64: string | null, billMime: string | null, fileName: string | null, lines: ReceiveLine[]) =>
-  rpc<string>("receive_batch", { p_vendor: vendor, p_bill_b64: billB64, p_bill_mime: billMime, p_file_name: fileName, p_lines: lines });
+export const receiveBatch = (vendor: string | null, billB64: string | null, billMime: string | null, fileName: string | null, location: string, lines: ReceiveLine[]) =>
+  rpc<string>("receive_batch", { p_vendor: vendor, p_bill_b64: billB64, p_bill_mime: billMime, p_file_name: fileName, p_location: location, p_lines: lines });
 
 // Turn an uploaded bill into base64 for the DB. Images are downscaled + compressed; other files kept as-is.
 export async function fileToBill(file: File): Promise<{ b64: string; mime: string; name: string }> {

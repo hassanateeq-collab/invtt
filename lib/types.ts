@@ -251,6 +251,7 @@ export interface ReportRow {
   exp_date?: string | null;
   vendor?: string | null;
   bill_path?: string | null;
+  location?: string | null;
   items: { sku: string; name: string } | null;
 }
 
@@ -288,6 +289,7 @@ export interface ReceiveBatchItem {
 export interface ReceiveBatch {
   grn: string;
   vendor: string | null;
+  location: string | null;
   received_by: string | null;
   created_at: string;
   bill_id: string | null;

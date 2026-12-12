@@ -88,6 +88,7 @@ function ReceivingView({ batches, onChanged, flash }: { batches: ReceiveBatch[];
           <div className="ph">
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <h3>{b.grn}</h3>
+              {b.location && b.location !== "WH" ? <Badge tone="indigo">{b.location} branch</Badge> : <Badge tone="gray">Warehouse</Badge>}
               <span className="sub2">{b.vendor ?? "—"} · {fmtDate(b.created_at)}{b.received_by ? ` · by ${b.received_by}` : ""} · {money(b.total)}</span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

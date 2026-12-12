@@ -97,7 +97,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "dashboard" && <Dashboard items={items} reqs={reqs} dispatches={dispatches} />}
       {tab === "warehouse" && <WarehouseTab items={items} options={options} onChanged={refresh} flash={flash} />}
       {tab === "whdaily" && <WhDailyTab flash={flash} tz={cfg.timezone || "Asia/Karachi"} />}
-      {tab === "receive" && <ReceiveTab items={items} reports={reports} vendors={vendors} onChanged={refresh} flash={flash} />}
+      {tab === "receive" && <ReceiveTab items={items} reports={reports} vendors={vendors} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "reports" && <ReportsTab reports={reports} />}
       {tab === "requisitions" && <RequisitionsTab reqs={reqs} dispatches={dispatches} onChanged={refresh} flash={flash} />}
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
@@ -384,10 +384,11 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
 
 // ---- Receive (goods-in) ----------------------------------------------------
 type RcvLine = { item_id: string; name: string; sku: string; company: string | null; in_wh: number; qty: string; price: string; mfg: string; exp: string };
-function ReceiveTab({ items, reports, vendors, onChanged, flash }: {
-  items: ItemWH[]; reports: ReportRow[]; vendors: Vendor[]; onChanged: () => Promise<void>; flash: (m: string) => void;
+function ReceiveTab({ items, reports, vendors, locations, onChanged, flash }: {
+  items: ItemWH[]; reports: ReportRow[]; vendors: Vendor[]; locations: Location[]; onChanged: () => Promise<void>; flash: (m: string) => void;
 }) {
   const [vendor, setVendor] = useState("");
+  const [dest, setDest] = useState("WH");
   const [lines, setLines] = useState<RcvLine[]>([]);
   const [addQ, setAddQ] = useState("");
   const [showAdd, setShowAdd] = useState(false);
@@ -428,10 +429,10 @@ function ReceiveTab({ items, reports, vendors, onChanged, flash }: {
         const up = await fileToBill(bill);
         b64 = up.b64; mime = up.mime; fileName = up.name;
       }
-      const grn = await receiveBatch(vendor.trim() || null, b64, mime, fileName,
+      const grn = await receiveBatch(vendor.trim() || null, b64, mime, fileName, dest,
         valid.map((l) => ({ item_id: l.item_id, qty: Number(l.qty), unit_price: l.price === "" ? null : Number(l.price), mfg: l.mfg || null, exp: l.exp || null })));
-      flash(`Received into warehouse — ${grn}${b64 ? " (bill attached)" : ""}`);
-      setLines([]); setVendor(""); setBill(null);
+      flash(`Received at ${dest === "WH" ? "Main Warehouse" : dest} — ${grn}${b64 ? " (bill attached)" : ""}`);
+      setLines([]); setVendor(""); setBill(null); setDest("WH");
       await onChanged();
     } catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
   }
@@ -439,13 +440,20 @@ function ReceiveTab({ items, reports, vendors, onChanged, flash }: {
   const recent = reports.filter((r) => r.type === "Receipt").slice(0, 15);
   return (
     <>
-      <div className="hint">Receive stock into the Main Warehouse. Pick the <b>company (vendor)</b>, add the items you received with quantity, invoice price, and (where it matters) <b>MFG / EXP</b> dates, attach the <b>bill</b>, and submit. The bill is filed by company with the date, and the receipt is logged with amounts.</div>
+      <div className="hint">Receive stock. Choose <b>Receive for</b> — the Main Warehouse, or a <b>branch</b> (for items bought directly for that branch). Pick the <b>company (vendor)</b>, add the items with quantity, invoice price and (where it matters) <b>MFG / EXP</b> dates, attach the <b>bill</b>, and submit. The receipt and bill are logged for Accounts to approve.</div>
 
       <div className="toolbar">
-        <div className="field" style={{ minWidth: 260, margin: 0 }}>
+        <div className="field" style={{ minWidth: 220, margin: 0 }}>
           <label>Company / vendor</label>
           <input list="rcv-vendors" value={vendor} onChange={(e) => setVendor(e.target.value)} placeholder="Pick or type company…" />
           <datalist id="rcv-vendors">{vendors.map((v) => <option key={v.id} value={v.name} />)}</datalist>
+        </div>
+        <div className="field" style={{ minWidth: 180, margin: 0 }}>
+          <label>Receive for</label>
+          <select value={dest} onChange={(e) => setDest(e.target.value)}>
+            <option value="WH">Main Warehouse</option>
+            {locations.filter((l) => !l.is_warehouse).map((l) => <option key={l.code} value={l.code}>{l.name} branch</option>)}
+          </select>
         </div>
         <button className="btn sec" style={{ alignSelf: "end" }} disabled={!vendor.trim()} onClick={addAllForVendor}><Plus size={14} /> Add all this company&apos;s items</button>
         <div style={{ position: "relative", alignSelf: "end" }}>
@@ -504,11 +512,12 @@ function ReceiveTab({ items, reports, vendors, onChanged, flash }: {
         <div className="tablewrap">
           {recent.length === 0 ? <div className="empty">No receipts recorded yet.</div> : (
             <table>
-              <thead><tr><th>Date</th><th>Item</th><th className="num">Qty × price</th><th className="num">Total</th><th>MFG</th><th>EXP</th><th>Company · GRN</th><th>Bill</th></tr></thead>
+              <thead><tr><th>Date</th><th>Item</th><th>To</th><th className="num">Qty × price</th><th className="num">Total</th><th>MFG</th><th>EXP</th><th>Company · GRN</th><th>Bill</th></tr></thead>
               <tbody>{recent.map((r) => (
                 <tr key={r.id}>
                   <td className="sub">{fmtDate(r.ts)}</td>
                   <td className="strong">{r.items?.name}</td>
+                  <td className="sub">{!r.location || r.location === "WH" ? "WH" : <Badge tone="indigo">{r.location}</Badge>}</td>
                   <td className="num">{num(r.qty)} × {money(r.unit_price)}</td>
                   <td className="num">{money(r.total)}</td>
                   <td className="sub">{r.mfg_date ?? "—"}</td>
