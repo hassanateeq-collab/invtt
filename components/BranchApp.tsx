@@ -228,7 +228,7 @@ function RequestBuilder({ items, onClose, onSaved }: { items: Item[]; onClose: (
         <textarea required value={note} onChange={(e) => setNote(e.target.value)} rows={3}
           placeholder="Item ka naam aur quantity likhein… (agar koi missing item nahi to 'nahi' likh dein)"
           style={{ width: "100%", padding: "8px 12px", borderRadius: 8, border: `1px solid ${noteOk ? "var(--line)" : "var(--amber, #f59e0b)"}`, resize: "vertical", fontFamily: "inherit" }} />
-        {!noteOk && <div className="sub" style={{ color: "var(--amber, #b45309)", marginTop: 4 }}>Yeh box bharna zaroori hai.</div>}
+        {!noteOk && <div className="sub" style={{ color: "var(--amber, #b45309)", marginTop: 4 }}>Yeh box bharna zaroori hai, warna none likh dein.</div>}
       </div>
     </Modal>
   );
