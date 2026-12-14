@@ -201,16 +201,18 @@ function CountModal({ row, onClose, onSaved }: { row: StockRow; onClose: () => v
 }
 
 function RequestBuilder({ items, onClose, onSaved }: { items: Item[]; onClose: () => void; onSaved: (m: string) => void }) {
-  const [q, setQ] = useState(""); const [qtys, setQtys] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState(""); const [qtys, setQtys] = useState<Record<string, string>>({}); const [note, setNote] = useState(""); const [busy, setBusy] = useState(false);
   const rows = useMemo(() => { const s = q.trim().toLowerCase(); return (s ? items.filter((i) => i.name.toLowerCase().includes(s)) : items).slice(0, 80); }, [items, q]);
+  const picked = Object.values(qtys).filter((v) => Number(v) > 0).length;
+  const noteOk = note.trim().length > 0;
   async function save() {
     const lines = Object.entries(qtys).map(([item_id, v]) => ({ item_id, qty: Number(v) || 0 })).filter((l) => l.qty > 0);
-    if (!lines.length) return; setBusy(true);
-    try { const ref = await requisitionCreate(lines, null); onSaved(`Requisition sent — ${ref}`); } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
+    if (!lines.length || !noteOk) return; setBusy(true);
+    try { const ref = await requisitionCreate(lines, note.trim()); onSaved(`Requisition sent — ${ref}`); } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
   }
   return (
     <Modal title="Raise a requisition" onClose={onClose} wide
-      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy} onClick={save}>Send requisition</button></>}>
+      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy || picked === 0 || !noteOk} onClick={save}>Send requisition</button></>}>
       <div className="sub">Type a quantity next to each item you need from the warehouse.</div>
       <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find items…" /></div>
       <div style={{ maxHeight: 320, overflow: "auto", border: "1px solid var(--line)", borderRadius: 8 }}>
@@ -220,6 +222,13 @@ function RequestBuilder({ items, onClose, onSaved }: { items: Item[]; onClose: (
             <input className="qtyinput" type="number" min="0" value={qtys[i.id] ?? ""} onChange={(e) => setQtys((s) => ({ ...s, [i.id]: e.target.value }))} placeholder="qty" />
           </div>
         ))}
+      </div>
+      <div className="field" style={{ marginTop: 14, marginBottom: 0 }}>
+        <label>Agar is list mein koi esa item hai jo nahi hai aap use diye gaye text box mein likh dein: <span style={{ color: "var(--danger, #dc2626)" }}>*</span></label>
+        <textarea required value={note} onChange={(e) => setNote(e.target.value)} rows={3}
+          placeholder="Item ka naam aur quantity likhein… (agar koi missing item nahi to 'nahi' likh dein)"
+          style={{ width: "100%", padding: "8px 12px", borderRadius: 8, border: `1px solid ${noteOk ? "var(--line)" : "var(--amber, #f59e0b)"}`, resize: "vertical", fontFamily: "inherit" }} />
+        {!noteOk && <div className="sub" style={{ color: "var(--amber, #b45309)", marginTop: 4 }}>Yeh box bharna zaroori hai.</div>}
       </div>
     </Modal>
   );
