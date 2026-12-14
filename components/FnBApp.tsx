@@ -57,7 +57,9 @@ function OrderTab({ branches, items, cfg, inv, onChanged, flash }: {
   const [branch, setBranch] = useState("");
   const [q, setQ] = useState("");
   const [qtys, setQtys] = useState<Record<string, string>>({});
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const noteOk = note.trim().length > 0;
   useEffect(() => { if (!branch && branches[0]) setBranch(branches[0].code); }, [branches, branch]);
   const tz = cfg.timezone || "Asia/Karachi";
   const today = localToday(tz);
@@ -74,12 +76,12 @@ function OrderTab({ branches, items, cfg, inv, onChanged, flash }: {
   const picked = Object.values(qtys).filter((v) => Number(v) > 0).length;
   async function send() {
     const lines = Object.entries(qtys).map(([item_id, v]) => ({ item_id, qty: Number(v) || 0 })).filter((l) => l.qty > 0);
-    if (!lines.length || !branch || !canOrder) return;
+    if (!lines.length || !branch || !canOrder || !noteOk) return;
     setBusy(true);
     try {
-      const ref = await requisitionCreate(lines, null, branch);
+      const ref = await requisitionCreate(lines, note.trim(), branch);
       flash(`Requisition sent for ${branch} — ${ref}`);
-      setQtys({});
+      setQtys({}); setNote("");
       await onChanged();
     } catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
   }
@@ -95,7 +97,7 @@ function OrderTab({ branches, items, cfg, inv, onChanged, flash }: {
         </div>
         <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find items…" /></div>
         <div className="spacer" />
-        <button className="btn" disabled={busy || !picked || !canOrder} title={canOrder ? "" : reason} onClick={send}><Send size={15} /> Send requisition{picked ? ` (${picked})` : ""}</button>
+        <button className="btn" disabled={busy || !picked || !canOrder || !noteOk} title={canOrder ? (noteOk ? "" : "Niche wala box bharna zaroori hai") : reason} onClick={send}><Send size={15} /> Send requisition{picked ? ` (${picked})` : ""}</button>
       </div>
       <div className="panel">
         <div className="tablewrap" style={{ maxHeight: "68vh" }}>
@@ -113,6 +115,13 @@ function OrderTab({ branches, items, cfg, inv, onChanged, flash }: {
             </table>
           )}
         </div>
+      </div>
+      <div className="field" style={{ marginTop: 14, marginBottom: 0 }}>
+        <label>Agar is list mein koi esa item hai jo nahi hai aap use diye gaye text box mein likh dein: <span style={{ color: "var(--danger, #dc2626)" }}>*</span></label>
+        <textarea required value={note} onChange={(e) => setNote(e.target.value)} rows={3}
+          placeholder="Item ka naam aur quantity likhein… (agar koi missing item nahi to 'none' likh dein)"
+          style={{ width: "100%", padding: "8px 12px", borderRadius: 8, border: `1px solid ${noteOk ? "var(--line)" : "var(--amber, #f59e0b)"}`, resize: "vertical", fontFamily: "inherit" }} />
+        {!noteOk && <div className="sub" style={{ color: "var(--amber, #b45309)", marginTop: 4 }}>Yeh box bharna zaroori hai, warna none likh dein.</div>}
       </div>
     </>
   );
