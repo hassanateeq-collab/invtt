@@ -675,7 +675,7 @@ function DispatchesTab({ dispatches, reqs, onChanged, flash }: { dispatches: Dis
   );
 }
 
-function DNDocument({ d, req, onBack }: { d: Dispatch; req: Requisition | null; onBack: () => void }) {
+export function DNDocument({ d, req, onBack }: { d: Dispatch; req: Requisition | null; onBack: () => void }) {
   const sig = (role: string, name: string | null, when: string | null) => (
     <div style={{ width: "48%", marginBottom: 26 }}>
       <div style={{ borderBottom: "1px solid var(--ink)", height: 34, marginBottom: 4 }}>{name ? <span className="strong" style={{ fontSize: 13 }}>{name}</span> : ""}</div>

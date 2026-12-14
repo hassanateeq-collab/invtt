@@ -1,15 +1,16 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback } from "react";
-import { Package, ClipboardList, Inbox, Search, Send, Check, ClipboardCheck } from "lucide-react";
+import { Package, ClipboardList, Inbox, Search, Send, Check, ClipboardCheck, Printer } from "lucide-react";
 import type { Profile, StockRow, Requisition, Dispatch, Item, BranchInventory, Notification } from "@/lib/types";
 import {
-  fetchStock, fetchItems, fetchRequisitions, fetchDispatches, issue, branchCount,
+  fetchStock, fetchItems, fetchRequisitions, fetchDispatches,
   requisitionCreate, dispatchReceive, signOut,
   fetchConfig, fetchBranchInventory, branchInventorySubmit,
   fetchNotifications, notificationsMarkSeen,
 } from "@/lib/api";
 import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12, NotifBell, InstallApp } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
+import { DNDocument } from "@/components/AdminApp";
 
 type Tab = "inventory" | "stock" | "requisitions" | "incoming";
 const TITLES: Record<Tab, string> = { inventory: "Daily inventory", stock: "My stock", requisitions: "My requisitions", incoming: "Incoming" };
@@ -18,7 +19,7 @@ const dispTone = (s: string) => s === "In transit" ? "indigo" : s === "Received"
 
 export function BranchApp({ profile }: { profile: Profile }) {
   const branch = profile.branch!;
-  const [tab, setTab] = useState<Tab>("inventory");
+  const [tab, setTab] = useState<Tab>("stock");
   const [stock, setStock] = useState<StockRow[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [reqs, setReqs] = useState<Requisition[]>([]);
@@ -62,7 +63,7 @@ export function BranchApp({ profile }: { profile: Profile }) {
       : "";
   const groups: NavGroup[] = [
     { group: branch + " branch", items: [
-      { key: "inventory", label: "Daily inventory", icon: <ClipboardCheck size={18} />, count: (needInv && !submittedToday) ? 1 : 0, warn: true },
+      // Daily inventory is hidden for now — re-add this nav item to show it again.
       { key: "stock", label: "My stock", icon: <Package size={18} /> },
       { key: "requisitions", label: "Requisitions", icon: <ClipboardList size={18} />, count: openReqs },
       { key: "incoming", label: "Incoming", icon: <Inbox size={18} />, count: incoming, warn: true },
@@ -74,7 +75,7 @@ export function BranchApp({ profile }: { profile: Profile }) {
       whoName={profile.full_name ?? branch} whoSub={profile.email ?? `${branch} manager`} onSignOut={() => signOut()}
       title={TITLES[tab]} topRight={<><div className="spacer-top" /><InstallApp /><NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }} onItemClick={() => setTab("requisitions")} /><div className="wh-pill"><span className="d" /> {branch}</div></>}>
       {tab === "inventory" && <DailyInventory stock={stock} items={items} received={receivedToday} inv={inv} branch={branch} today={today} onChanged={refresh} flash={flash} onGoOrder={() => setTab("stock")} canOrder={canOrder} orderReason={orderReason} />}
-      {tab === "stock" && <MyStock stock={stock} items={items} canOrder={canOrder} orderReason={orderReason} onChanged={refresh} flash={flash} />}
+      {tab === "stock" && <MyStock stock={stock} items={items} dispatches={dispatches} reqs={reqs} canOrder={canOrder} orderReason={orderReason} onChanged={refresh} flash={flash} />}
       {tab === "requisitions" && <MyRequisitions reqs={reqs} />}
       {tab === "incoming" && <Incoming dispatches={dispatches} onChanged={refresh} flash={flash} />}
       <Toast msg={toast} />
@@ -140,63 +141,58 @@ function DailyInventory({ stock, items, received, inv, branch, today, onChanged,
   );
 }
 
-function MyStock({ stock, items, canOrder, orderReason, onChanged, flash }: { stock: StockRow[]; items: Item[]; canOrder: boolean; orderReason: string; onChanged: () => Promise<void>; flash: (m: string) => void }) {
-  const [q, setQ] = useState(""); const [issuing, setIssuing] = useState<StockRow | null>(null); const [counting, setCounting] = useState<StockRow | null>(null); const [request, setRequest] = useState(false);
+function MyStock({ stock, items, dispatches, reqs, canOrder, orderReason, onChanged, flash }: { stock: StockRow[]; items: Item[]; dispatches: Dispatch[]; reqs: Requisition[]; canOrder: boolean; orderReason: string; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+  const [q, setQ] = useState(""); const [request, setRequest] = useState(false); const [picking, setPicking] = useState(false); const [printDN, setPrintDN] = useState<Dispatch | null>(null);
   const rows = useMemo(() => { const s = q.trim().toLowerCase(); return (s ? stock.filter((i) => i.name.toLowerCase().includes(s)) : stock).sort((a, b) => a.name.localeCompare(b.name)); }, [stock, q]);
+  const notes = useMemo(() => dispatches.filter((d) => d.status !== "Requested")
+    .sort((a, b) => (b.dispatched_at ?? b.created_at).localeCompare(a.dispatched_at ?? a.created_at)), [dispatches]);
+
+  if (printDN) return <DNDocument d={printDN} req={reqs.find((r) => r.id === printDN.requisition_id) ?? null} onBack={() => setPrintDN(null)} />;
+
   return (
     <>
       {!canOrder && orderReason && <div className="hint" style={{ borderLeftColor: "var(--amber)" }}>⏳ {orderReason}</div>}
       <div className="toolbar">
         <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search my stock…" /></div>
-        <div className="spacer" /><button className="btn" disabled={!canOrder} title={canOrder ? "" : orderReason} onClick={() => setRequest(true)}><Send size={15} /> Request stock</button>
+        <div className="spacer" />
+        <button className="btn sec" onClick={() => setPicking(true)}><Printer size={15} /> Print dispatch note</button>{" "}
+        <button className="btn" disabled={!canOrder} title={canOrder ? "" : orderReason} onClick={() => setRequest(true)}><Send size={15} /> Request stock</button>
       </div>
       <div className="panel">
         <div className="tablewrap">
           {rows.length === 0 ? <div className="empty">No stock yet — raise a requisition to pull from the warehouse.</div> : (
             <table>
-              <thead><tr><th>Item</th><th>Packaging</th><th className="num">On hand</th><th>Status</th><th className="num">Actions</th></tr></thead>
+              <thead><tr><th>Item</th><th>Packaging</th><th className="num">On hand</th><th>Status</th></tr></thead>
               <tbody>{rows.map((s) => (
                 <tr key={s.item_id}>
                   <td className="strong">{s.name}<div className="sub">{s.sku}</div></td>
                   <td className="sub">{s.packaging ?? "—"}</td>
                   <td className="num"><span className={"stockcell" + (s.low ? " low" : s.qty === 0 ? " zero" : "")}>{num(s.qty)}</span></td>
                   <td>{s.low ? <Badge tone="red">Low</Badge> : <Badge tone="green">OK</Badge>}</td>
-                  <td className="act"><button className="btn sm sec" onClick={() => setIssuing(s)}>Issue</button>{" "}<button className="btn sm sec" onClick={() => setCounting(s)}>Count</button></td>
                 </tr>
               ))}</tbody>
             </table>
           )}
         </div>
       </div>
-      {issuing && <IssueModal row={issuing} onClose={() => setIssuing(null)} onSaved={async (m) => { setIssuing(null); flash(m); await onChanged(); }} />}
-      {counting && <CountModal row={counting} onClose={() => setCounting(null)} onSaved={async (m) => { setCounting(null); flash(m); await onChanged(); }} />}
       {request && <RequestBuilder items={items} onClose={() => setRequest(false)} onSaved={async (m) => { setRequest(false); flash(m); await onChanged(); }} />}
+      {picking && (
+        <Modal title="Print dispatch note" onClose={() => setPicking(false)}>
+          <div className="sub">Pick a delivery to print its dispatch note.</div>
+          {notes.length === 0 ? <div className="empty">No deliveries yet.</div> : (
+            <div style={{ maxHeight: 340, overflow: "auto", border: "1px solid var(--line)", borderRadius: 8, marginTop: 10 }}>
+              {notes.map((d) => (
+                <button key={d.id} type="button" onClick={() => { setPrintDN(d); setPicking(false); }}
+                  style={{ display: "flex", width: "100%", justifyContent: "space-between", alignItems: "center", gap: 10, textAlign: "left", padding: "10px 12px", background: "none", border: "none", borderBottom: "1px solid var(--line)", cursor: "pointer" }}>
+                  <span><b>{d.dn ?? d.ref}</b><div className="sub">{fmtDate(d.dispatched_at ?? d.created_at)} · {d.dispatch_lines.length} item{d.dispatch_lines.length === 1 ? "" : "s"}</div></span>
+                  <Badge tone={dispTone(d.status) as "indigo"}>{d.status}</Badge>
+                </button>
+              ))}
+            </div>
+          )}
+        </Modal>
+      )}
     </>
-  );
-}
-
-function IssueModal({ row, onClose, onSaved }: { row: StockRow; onClose: () => void; onSaved: (m: string) => void }) {
-  const [qty, setQty] = useState(""); const [note, setNote] = useState(""); const [busy, setBusy] = useState(false);
-  async function save() { setBusy(true); try { const ref = await issue(row.item_id, Number(qty) || 0, note.trim() || null); onSaved(`Issued — ${ref}`); } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); } }
-  return (
-    <Modal title={`Issue — ${row.name}`} onClose={onClose}
-      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy || !(Number(qty) > 0)} onClick={save}>Record issue</button></>}>
-      <div className="sub">On hand {num(row.qty)}. Record what you used.</div>
-      <div className="field"><label>Quantity used</label><input autoFocus type="number" min="0" max={row.qty} value={qty} onChange={(e) => setQty(e.target.value)} /></div>
-      <div className="field"><label>Note (optional)</label><input value={note} onChange={(e) => setNote(e.target.value)} /></div>
-    </Modal>
-  );
-}
-
-function CountModal({ row, onClose, onSaved }: { row: StockRow; onClose: () => void; onSaved: (m: string) => void }) {
-  const [qty, setQty] = useState(String(row.qty)); const [busy, setBusy] = useState(false);
-  async function save() { setBusy(true); try { await branchCount(row.item_id, Number(qty) || 0); onSaved("Stock count saved"); } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); } }
-  return (
-    <Modal title={`Count — ${row.name}`} onClose={onClose}
-      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy} onClick={save}>Save count</button></>}>
-      <div className="sub">System shows {num(row.qty)}. Enter the real counted quantity.</div>
-      <div className="field"><label>Counted quantity</label><input autoFocus type="number" min="0" value={qty} onChange={(e) => setQty(e.target.value)} /></div>
-    </Modal>
   );
 }
 
