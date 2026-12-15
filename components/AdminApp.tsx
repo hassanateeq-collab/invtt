@@ -384,7 +384,7 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
 }
 
 // ---- Receive (goods-in) ----------------------------------------------------
-type RcvLine = { item_id: string; name: string; sku: string; company: string | null; in_wh: number; qty: string; price: string; mfg: string; exp: string };
+type RcvLine = { item_id: string; name: string; sku: string; company: string | null; vendor: string | null; in_wh: number; qty: string; price: string; mfg: string; exp: string };
 function ReceiveTab({ items, reports, vendors, locations, onChanged, flash }: {
   items: ItemWH[]; reports: ReportRow[]; vendors: Vendor[]; locations: Location[]; onChanged: () => Promise<void>; flash: (m: string) => void;
 }) {
@@ -406,14 +406,14 @@ function ReceiveTab({ items, reports, vendors, locations, onChanged, flash }: {
   }, [items, addQ, vendor]);
   function addItem(i: ItemWH) {
     if (lines.some((l) => l.item_id === i.id)) return;
-    setLines((s) => [...s, { item_id: i.id, name: i.name, sku: i.sku, company: i.company, in_wh: i.wh_qty, qty: "1", price: String(i.unit_price || ""), mfg: "", exp: "" }]);
+    setLines((s) => [...s, { item_id: i.id, name: i.name, sku: i.sku, company: i.company, vendor: i.vendor, in_wh: i.wh_qty, qty: "1", price: String(i.unit_price || ""), mfg: "", exp: "" }]);
     if (!vendor && i.company) setVendor(i.company);
     setShowAdd(false); setAddQ("");
   }
   function addAllForVendor() {
     const v = vendor.trim().toLowerCase(); if (!v) return;
     const toAdd = items.filter((i) => (i.company ?? "").toLowerCase() === v && !lines.some((l) => l.item_id === i.id));
-    setLines((s) => [...s, ...toAdd.map((i) => ({ item_id: i.id, name: i.name, sku: i.sku, company: i.company, in_wh: i.wh_qty, qty: "1", price: String(i.unit_price || ""), mfg: "", exp: "" }))]);
+    setLines((s) => [...s, ...toAdd.map((i) => ({ item_id: i.id, name: i.name, sku: i.sku, company: i.company, vendor: i.vendor, in_wh: i.wh_qty, qty: "1", price: String(i.unit_price || ""), mfg: "", exp: "" }))]);
   }
   const set = (id: string, k: keyof RcvLine, v: string) => setLines((s) => s.map((l) => l.item_id === id ? { ...l, [k]: v } : l));
   const remove = (id: string) => setLines((s) => s.filter((l) => l.item_id !== id));
@@ -484,7 +484,7 @@ function ReceiveTab({ items, reports, vendors, locations, onChanged, flash }: {
               <thead><tr><th>Item</th><th className="num" style={{ width: 90 }}>Qty</th><th className="num" style={{ width: 110 }}>Unit price</th><th style={{ width: 140 }}>MFG date</th><th style={{ width: 140 }}>EXP date</th><th className="num" style={{ width: 90 }}>Amount</th><th></th></tr></thead>
               <tbody>{lines.map((l) => (
                 <tr key={l.item_id}>
-                  <td className="strong">{l.name}<div className="sub">{l.sku}{l.company ? ` · ${l.company}` : ""} · {num(l.in_wh)} in WH</div></td>
+                  <td className="strong">{l.name}<div className="sub">{[l.sku, l.company, l.vendor].filter(Boolean).join(" · ")}</div></td>
                   <td className="num"><input className="qtyinput" type="number" min="0" value={l.qty} onChange={(e) => set(l.item_id, "qty", e.target.value)} /></td>
                   <td className="num"><input className="qtyinput" style={{ width: 90 }} type="number" min="0" value={l.price} onChange={(e) => set(l.item_id, "price", e.target.value)} /></td>
                   <td><input type="date" value={l.mfg} onChange={(e) => set(l.item_id, "mfg", e.target.value)} style={{ width: 130 }} /></td>
