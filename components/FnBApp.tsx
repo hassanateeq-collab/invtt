@@ -2,8 +2,8 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { Send, ClipboardList, Search } from "lucide-react";
 import type { Profile, Location, Item, Requisition, BranchInventory, Notification } from "@/lib/types";
-import { fetchLocations, fetchItems, fetchRequisitions, requisitionCreate, signOut, fetchConfig, fetchBranchInventory, fetchNotifications, notificationsMarkSeen } from "@/lib/api";
-import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12, NotifBell, InstallApp, itemLineMeta } from "@/lib/ui";
+import { fetchLocations, fetchItems, fetchRequisitions, requisitionCreate, signOut, fetchConfig, fetchBranchInventory, fetchNotifications, notificationsMarkSeen, fetchReqUnread } from "@/lib/api";
+import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12, NotifBell, InstallApp, itemLineMeta, ChatButton, ReqChat } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "order" | "requisitions";
@@ -18,12 +18,14 @@ export function FnBApp({ profile }: { profile: Profile }) {
   const [cfg, setCfg] = useState<Record<string, string>>({});
   const [inv, setInv] = useState<BranchInventory[]>([]);
   const [notifs, setNotifs] = useState<Notification[]>([]);
+  const [unread, setUnread] = useState<Record<string, number>>({});
+  const [chat, setChat] = useState<{ id: string; ref: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, it, r, c, bi, n] = await Promise.all([fetchLocations(), fetchItems(), fetchRequisitions(), fetchConfig(), fetchBranchInventory(), fetchNotifications()]);
-    setLocations(l); setItems(it); setReqs(r); setCfg(c); setInv(bi); setNotifs(n);
+    const [l, it, r, c, bi, n, u] = await Promise.all([fetchLocations(), fetchItems(), fetchRequisitions(), fetchConfig(), fetchBranchInventory(), fetchNotifications(), fetchReqUnread().catch(() => ({}))]);
+    setLocations(l); setItems(it); setReqs(r); setCfg(c); setInv(bi); setNotifs(n); setUnread(u);
   }, []);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -45,7 +47,8 @@ export function FnBApp({ profile }: { profile: Profile }) {
       whoName={profile.full_name ?? "FnB"} whoSub={profile.email ?? "FnB manager"} onSignOut={() => signOut()}
       title={TITLES[tab]} topRight={<><div className="spacer-top" /><InstallApp /><NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }} onItemClick={() => setTab("requisitions")} /><div className="wh-pill"><span className="d" /> FnB · all branches</div></>}>
       {tab === "order" && <OrderTab branches={branches} items={items} cfg={cfg} inv={inv} onChanged={refresh} flash={flash} />}
-      {tab === "requisitions" && <ReqList reqs={reqs} />}
+      {tab === "requisitions" && <ReqList reqs={reqs} unread={unread} onChat={(r) => setChat({ id: r.id, ref: r.ref })} />}
+      {chat && <ReqChat reqId={chat.id} reqRef={chat.ref} role={profile.role} onClose={() => { setChat(null); refresh(); }} />}
       <Toast msg={toast} />
     </Shell>
   );
@@ -127,7 +130,7 @@ function OrderTab({ branches, items, cfg, inv, onChanged, flash }: {
   );
 }
 
-function ReqList({ reqs }: { reqs: Requisition[] }) {
+function ReqList({ reqs, unread, onChat }: { reqs: Requisition[]; unread: Record<string, number>; onChat: (r: Requisition) => void }) {
   if (reqs.length === 0) return <div className="panel"><div className="empty">No requisitions yet.</div></div>;
   return (
     <>
@@ -137,7 +140,7 @@ function ReqList({ reqs }: { reqs: Requisition[] }) {
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <h3>{r.ref}</h3><span className="sub2">{r.branch} · {r.raised_by} · {fmtDate(r.created_at)}</span>
             </div>
-            <Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}><ChatButton n={unread[r.id] || 0} onClick={() => onChat(r)} /><Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge></div>
           </div>
           <div style={{ padding: "12px 18px" }}>
             {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}{itemLineMeta(l.items) && <div className="sub">{itemLineMeta(l.items)}</div>}</span><b>{num(l.qty)}</b></div>)}

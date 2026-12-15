@@ -1,9 +1,10 @@
 "use client";
-import { X, Bell, BellRing } from "lucide-react";
+import { X, Bell, BellRing, MessageSquare, Send } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ZoomIn, ZoomOut, Download, ExternalLink } from "lucide-react";
 import { enablePush, ring, primeAudio, pushPermission, registerSW } from "@/lib/push";
-import { billContent } from "@/lib/api";
+import { billContent, fetchReqMessages, reqMessagePost, reqMessagesSeen } from "@/lib/api";
+import type { ReqMessage } from "@/lib/types";
 
 export const money = (n: number | null | undefined) => "Rs " + Math.round(Number(n) || 0).toLocaleString();
 export const num = (n: number | null | undefined) => (Number(n) || 0).toLocaleString();
@@ -267,4 +268,71 @@ export function parseCsv(text: string): string[][] {
   }
   if (field.length || row.length) { row.push(field); rows.push(row); }
   return rows.filter((r) => r.some((x) => x.trim() !== ""));
+}
+
+// ---- Requisition chat (approver <-> requester) -----------------------------
+const APPROVER_ROLES = ["admin", "approver"];
+export function ChatButton({ n, onClick }: { n: number; onClick: () => void }) {
+  return (
+    <button className="bellbtn" style={{ width: 34, height: 34, position: "relative" }} title="Messages" onClick={onClick}>
+      <MessageSquare size={16} />
+      {n > 0 && <span className="belldot">{n}</span>}
+    </button>
+  );
+}
+
+export function ReqChat({ reqId, reqRef, role, onClose }: { reqId: string; reqRef: string; role: string; onClose: () => void }) {
+  const [msgs, setMsgs] = useState<ReqMessage[]>([]);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const mySide = APPROVER_ROLES.includes(role) ? "approver" : "requester";
+  const sideOf = (r: string) => (APPROVER_ROLES.includes(r) ? "approver" : "requester");
+
+  const load = useRef(async () => {});
+  load.current = async () => {
+    try { const m = await fetchReqMessages(reqId); setMsgs(m); await reqMessagesSeen(reqId).catch(() => {}); }
+    catch { /* ignore */ }
+  };
+  useEffect(() => {
+    load.current();
+    const t = setInterval(() => { load.current(); }, 3000);
+    return () => clearInterval(t);
+  }, [reqId]);
+  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [msgs.length]);
+
+  async function send() {
+    const b = text.trim(); if (!b) return;
+    setBusy(true);
+    try { await reqMessagePost(reqId, b); setText(""); await load.current(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
+  }
+
+  return (
+    <Modal title={`Messages · ${reqRef}`} onClose={onClose}
+      footer={
+        <div style={{ display: "flex", gap: 8, width: "100%" }}>
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Type a message…"
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+            style={{ flex: 1, border: "1px solid var(--line)", borderRadius: 8, padding: "10px 12px", fontSize: 13.5, outline: "none", fontFamily: "inherit" }} />
+          <button className="btn" disabled={busy || !text.trim()} onClick={send}><Send size={15} /> Send</button>
+        </div>
+      }>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: "52vh", overflow: "auto", paddingRight: 2 }}>
+        {msgs.length === 0 ? <div className="empty">No messages yet. Ask the requester about this requisition.</div> : msgs.map((m) => {
+          const mine = sideOf(m.from_role) === mySide;
+          return (
+            <div key={m.id} style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "82%" }}>
+              <div style={{ background: mine ? "var(--brand-soft)" : "var(--line2)", border: "1px solid var(--line)",
+                borderRadius: 12, padding: "8px 12px", fontSize: 13.5, color: "var(--ink)", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{m.body}</div>
+              <div className="sub" style={{ fontSize: 11, marginTop: 2, textAlign: mine ? "right" : "left" }}>
+                {m.from_user ?? m.from_role}{APPROVER_ROLES.includes(m.from_role) ? "" : ""} · {fmtDate(m.created_at)}
+              </div>
+            </div>
+          );
+        })}
+        <div ref={endRef} />
+      </div>
+    </Modal>
+  );
 }

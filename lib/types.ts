@@ -194,6 +194,15 @@ export interface ReqLine {
   items: { sku: string; name: string; packaging: string | null; pack_size: string | null; company: string | null; vendor: string | null; category: string | null } | null;
 }
 
+export interface ReqMessage {
+  id: string;
+  requisition_id: string;
+  from_user: string | null;
+  from_role: string;
+  body: string;
+  created_at: string;
+}
+
 export interface Requisition {
   id: string;
   ref: string;

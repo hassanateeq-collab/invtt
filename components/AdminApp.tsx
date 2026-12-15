@@ -7,11 +7,11 @@ import {
 import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
-  fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail,
+  fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail, fetchReqUnread,
   itemUpsert, itemDelete, itemsImport, stockAdjust, receiveBatch, fileToBill, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
-import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell, cx, BillViewer, InstallApp, itemLineMeta } from "@/lib/ui";
+import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell, cx, BillViewer, InstallApp, itemLineMeta, ChatButton, ReqChat } from "@/lib/ui";
 import type { Notification, PurchaseOrder, CostingRow, CostingDetail, BranchSpendRow, BranchSpendDetail } from "@/lib/types";
 import { Shell, type NavGroup } from "@/components/Shell";
 
@@ -40,14 +40,16 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const [purchase, setPurchase] = useState<PurchaseRow[]>([]);
   const [notifs, setNotifs] = useState<Notification[]>([]);
   const [pos, setPos] = useState<PurchaseOrder[]>([]);
+  const [unread, setUnread] = useState<Record<string, number>>({});
+  const [chat, setChat] = useState<{ id: string; ref: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, i, s, r, d, rp, u, o, v, rc, ug, c, bm, po, n, pol] = await Promise.all([
-      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchConfig(), fetchBenchmarks(), fetchPurchaseOrder(), fetchNotifications(), fetchPurchaseOrders(),
+    const [l, i, s, r, d, rp, u, o, v, rc, ug, c, bm, po, n, pol, un] = await Promise.all([
+      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchConfig(), fetchBenchmarks(), fetchPurchaseOrder(), fetchNotifications(), fetchPurchaseOrders(), fetchReqUnread().catch(() => ({})),
     ]);
-    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug); setCfg(c); setBenchmarks(bm); setPurchase(po); setNotifs(n); setPos(pol);
+    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug); setCfg(c); setBenchmarks(bm); setPurchase(po); setNotifs(n); setPos(pol); setUnread(un);
   }, []);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -99,7 +101,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "whdaily" && <WhDailyTab flash={flash} tz={cfg.timezone || "Asia/Karachi"} />}
       {tab === "receive" && <ReceiveTab items={items} reports={reports} vendors={vendors} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "reports" && <ReportsTab reports={reports} />}
-      {tab === "requisitions" && <RequisitionsTab reqs={reqs} dispatches={dispatches} onChanged={refresh} flash={flash} />}
+      {tab === "requisitions" && <RequisitionsTab reqs={reqs} dispatches={dispatches} unread={unread} onChat={(r) => setChat({ id: r.id, ref: r.ref })} onChanged={refresh} flash={flash} />}
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
       {tab === "dispatches" && <DispatchesTab dispatches={dispatches} reqs={reqs} onChanged={refresh} flash={flash} />}
       {tab === "usage" && <UsageTab usage={usage} locations={locations} />}
@@ -109,6 +111,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "users" && <UsersTab users={users} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "vendors" && <VendorsTab vendors={vendors} onChanged={refresh} flash={flash} />}
       {tab === "settings" && <SettingsTab options={options} locations={locations} receivers={receivers} cfg={cfg} onChanged={refresh} flash={flash} />}
+      {chat && <ReqChat reqId={chat.id} reqRef={chat.ref} role={profile.role} onClose={() => { setChat(null); refresh(); }} />}
       <Toast msg={toast} />
     </Shell>
   );
@@ -546,7 +549,7 @@ function BillLink({ id }: { id: string }) {
 }
 
 // ---- Requisitions ----------------------------------------------------------
-function RequisitionsTab({ reqs, dispatches, onChanged, flash }: { reqs: Requisition[]; dispatches: Dispatch[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+function RequisitionsTab({ reqs, dispatches, unread, onChat, onChanged, flash }: { reqs: Requisition[]; dispatches: Dispatch[]; unread: Record<string, number>; onChat: (r: Requisition) => void; onChanged: () => Promise<void>; flash: (m: string) => void }) {
   const [busy, setBusy] = useState(false);
   const dispFor = (reqId: string) => dispatches.find((d) => d.requisition_id === reqId) ?? null;
   async function markReady(id: string) {
@@ -565,7 +568,7 @@ function RequisitionsTab({ reqs, dispatches, onChanged, flash }: { reqs: Requisi
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <h3>{r.ref}</h3><span className="sub2">{r.branch} · {r.raised_by} · {fmtDate(r.created_at)}</span>
               </div>
-              <Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}><ChatButton n={unread[r.id] || 0} onClick={() => onChat(r)} /><Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge></div>
             </div>
             <div style={{ padding: "12px 18px" }}>
               {r.requisition_lines.map((l) => (

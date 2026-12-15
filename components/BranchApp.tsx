@@ -6,9 +6,9 @@ import {
   fetchStock, fetchItems, fetchRequisitions, fetchDispatches,
   requisitionCreate, dispatchReceive, signOut,
   fetchConfig, fetchBranchInventory, branchInventorySubmit,
-  fetchNotifications, notificationsMarkSeen,
+  fetchNotifications, notificationsMarkSeen, fetchReqUnread,
 } from "@/lib/api";
-import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12, NotifBell, InstallApp, itemLineMeta } from "@/lib/ui";
+import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12, NotifBell, InstallApp, itemLineMeta, ChatButton, ReqChat } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 import { DNDocument } from "@/components/AdminApp";
 
@@ -27,12 +27,14 @@ export function BranchApp({ profile }: { profile: Profile }) {
   const [cfg, setCfg] = useState<Record<string, string>>({});
   const [inv, setInv] = useState<BranchInventory[]>([]);
   const [notifs, setNotifs] = useState<Notification[]>([]);
+  const [unread, setUnread] = useState<Record<string, number>>({});
+  const [chat, setChat] = useState<{ id: string; ref: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [s, it, r, d, c, bi, n] = await Promise.all([fetchStock(branch), fetchItems(), fetchRequisitions(), fetchDispatches(), fetchConfig(), fetchBranchInventory(), fetchNotifications()]);
-    setStock(s); setItems(it); setReqs(r); setDispatches(d); setCfg(c); setInv(bi); setNotifs(n);
+    const [s, it, r, d, c, bi, n, u] = await Promise.all([fetchStock(branch), fetchItems(), fetchRequisitions(), fetchDispatches(), fetchConfig(), fetchBranchInventory(), fetchNotifications(), fetchReqUnread().catch(() => ({}))]);
+    setStock(s); setItems(it); setReqs(r); setDispatches(d); setCfg(c); setInv(bi); setNotifs(n); setUnread(u);
   }, [branch]);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -76,8 +78,9 @@ export function BranchApp({ profile }: { profile: Profile }) {
       title={TITLES[tab]} topRight={<><div className="spacer-top" /><InstallApp /><NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }} onItemClick={() => setTab("requisitions")} /><div className="wh-pill"><span className="d" /> {branch}</div></>}>
       {tab === "inventory" && <DailyInventory stock={stock} items={items} received={receivedToday} inv={inv} branch={branch} today={today} onChanged={refresh} flash={flash} onGoOrder={() => setTab("stock")} canOrder={canOrder} orderReason={orderReason} />}
       {tab === "stock" && <MyStock stock={stock} items={items} dispatches={dispatches} reqs={reqs} canOrder={canOrder} orderReason={orderReason} onChanged={refresh} flash={flash} />}
-      {tab === "requisitions" && <MyRequisitions reqs={reqs} />}
+      {tab === "requisitions" && <MyRequisitions reqs={reqs} unread={unread} onChat={(r) => setChat({ id: r.id, ref: r.ref })} />}
       {tab === "incoming" && <Incoming dispatches={dispatches} onChanged={refresh} flash={flash} />}
+      {chat && <ReqChat reqId={chat.id} reqRef={chat.ref} role={profile.role} onClose={() => { setChat(null); refresh(); }} />}
       <Toast msg={toast} />
     </Shell>
   );
@@ -230,13 +233,13 @@ function RequestBuilder({ items, onClose, onSaved }: { items: Item[]; onClose: (
   );
 }
 
-function MyRequisitions({ reqs }: { reqs: Requisition[] }) {
+function MyRequisitions({ reqs, unread, onChat }: { reqs: Requisition[]; unread: Record<string, number>; onChat: (r: Requisition) => void }) {
   if (reqs.length === 0) return <div className="panel"><div className="empty">No requisitions yet.</div></div>;
   return (
     <>
       {reqs.map((r) => (
         <div className="panel" key={r.id}>
-          <div className="ph"><div style={{ display: "flex", alignItems: "center", gap: 10 }}><h3>{r.ref}</h3><span className="sub2">{fmtDate(r.created_at)}</span></div><Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge></div>
+          <div className="ph"><div style={{ display: "flex", alignItems: "center", gap: 10 }}><h3>{r.ref}</h3><span className="sub2">{fmtDate(r.created_at)}</span></div><div style={{ display: "flex", alignItems: "center", gap: 8 }}><ChatButton n={unread[r.id] || 0} onClick={() => onChat(r)} /><Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge></div></div>
           <div style={{ padding: "12px 18px" }}>
             {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}{itemLineMeta(l.items) && <div className="sub">{itemLineMeta(l.items)}</div>}</span><b>{num(l.qty)}</b></div>)}
             {r.note && <div className="hint" style={{ marginTop: 10, borderLeftColor: "var(--indigo, #6366f1)" }}>📝 Note / missing items: {r.note}</div>}

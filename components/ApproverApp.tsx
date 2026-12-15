@@ -2,8 +2,8 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { ClipboardList, CheckCircle2, Check, X, ClipboardCheck, Coins } from "lucide-react";
 import type { Profile, Requisition, Notification, BranchInventory } from "@/lib/types";
-import { fetchRequisitions, fetchNotifications, requisitionDecide, notificationsMarkSeen, signOut, fetchBranchInventory } from "@/lib/api";
-import { num, fmtDate, Badge, Toast, ReqTimeline, NotifBell, InstallApp, itemLineMeta } from "@/lib/ui";
+import { fetchRequisitions, fetchNotifications, requisitionDecide, notificationsMarkSeen, signOut, fetchBranchInventory, fetchReqUnread } from "@/lib/api";
+import { num, fmtDate, Badge, Toast, ReqTimeline, NotifBell, InstallApp, itemLineMeta, ChatButton, ReqChat } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 import { CostingTab } from "@/components/AdminApp";
 
@@ -16,13 +16,15 @@ export function ApproverApp({ profile }: { profile: Profile }) {
   const [reqs, setReqs] = useState<Requisition[]>([]);
   const [notifs, setNotifs] = useState<Notification[]>([]);
   const [inv, setInv] = useState<BranchInventory[]>([]);
+  const [unread, setUnread] = useState<Record<string, number>>({});
+  const [chat, setChat] = useState<{ id: string; ref: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const lastUnseen = useRef<number>(0);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3500); };
 
   const refresh = useCallback(async () => {
-    const [r, n, bi] = await Promise.all([fetchRequisitions(), fetchNotifications(), fetchBranchInventory()]);
-    setReqs(r); setNotifs(n); setInv(bi);
+    const [r, n, bi, u] = await Promise.all([fetchRequisitions(), fetchNotifications(), fetchBranchInventory(), fetchReqUnread().catch(() => ({}))]);
+    setReqs(r); setNotifs(n); setInv(bi); setUnread(u);
     const unseen = n.filter((x) => !x.seen).length;
     if (unseen > lastUnseen.current && lastUnseen.current !== 0) {
       const latest = n.find((x) => !x.seen);
@@ -58,16 +60,17 @@ export function ApproverApp({ profile }: { profile: Profile }) {
     <Shell brandSub="Approver" groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? "Approver"} whoSub={profile.email ?? "Admin · Approver"} onSignOut={() => signOut()}
       title={TITLES[tab]} topRight={bell}>
-      {tab === "pending" && <Inbox reqs={pending} onChanged={refresh} flash={flash} />}
+      {tab === "pending" && <Inbox reqs={pending} unread={unread} onChat={(r) => setChat({ id: r.id, ref: r.ref })} onChanged={refresh} flash={flash} />}
       {tab === "inventory" && <InventoryView inv={inv} />}
-      {tab === "history" && <History reqs={reqs.filter((r) => r.status !== "Pending")} />}
+      {tab === "history" && <History reqs={reqs.filter((r) => r.status !== "Pending")} unread={unread} onChat={(r) => setChat({ id: r.id, ref: r.ref })} />}
       {tab === "costing" && <CostingTab />}
+      {chat && <ReqChat reqId={chat.id} reqRef={chat.ref} role={profile.role} onClose={() => { setChat(null); refresh(); }} />}
       <Toast msg={toast} />
     </Shell>
   );
 }
 
-function Inbox({ reqs, onChanged, flash }: { reqs: Requisition[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+function Inbox({ reqs, unread, onChat, onChanged, flash }: { reqs: Requisition[]; unread: Record<string, number>; onChat: (r: Requisition) => void; onChanged: () => Promise<void>; flash: (m: string) => void }) {
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [reason, setReason] = useState(""); const [busy, setBusy] = useState(false);
   async function act(id: string, action: "accept" | "reject", r?: string) {
@@ -84,7 +87,7 @@ function Inbox({ reqs, onChanged, flash }: { reqs: Requisition[]; onChanged: () 
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <h3>{r.ref}</h3><span className="sub2">{r.branch} · {r.raised_by} · {fmtDate(r.created_at)}</span>
             </div>
-            <Badge tone="amber">Pending</Badge>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}><ChatButton n={unread[r.id] || 0} onClick={() => onChat(r)} /><Badge tone="amber">Pending</Badge></div>
           </div>
           <div style={{ padding: "12px 18px" }}>
             {r.requisition_lines.map((l) => (
@@ -138,7 +141,7 @@ function InventoryView({ inv }: { inv: BranchInventory[] }) {
   );
 }
 
-function History({ reqs }: { reqs: Requisition[] }) {
+function History({ reqs, unread, onChat }: { reqs: Requisition[]; unread: Record<string, number>; onChat: (r: Requisition) => void }) {
   if (reqs.length === 0) return <div className="panel"><div className="empty">No decided requisitions yet.</div></div>;
   return (
     <>
@@ -148,7 +151,7 @@ function History({ reqs }: { reqs: Requisition[] }) {
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <h3>{r.ref}</h3><span className="sub2">{r.branch} · {r.raised_by} · {fmtDate(r.created_at)}</span>
             </div>
-            <Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}><ChatButton n={unread[r.id] || 0} onClick={() => onChat(r)} /><Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge></div>
           </div>
           <div style={{ padding: "12px 18px" }}>
             {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}{itemLineMeta(l.items) && <div className="sub">{itemLineMeta(l.items)}</div>}</span><b>{num(l.qty)}</b></div>)}

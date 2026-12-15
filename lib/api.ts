@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, ReqMessage } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -116,6 +116,21 @@ export const requisitionCreate = (lines: { item_id: string; qty: number }[], not
 export const requisitionDecide = (p_req: string, p_action: "accept" | "reject", p_reason: string | null) =>
   rpc<void>("requisition_decide", { p_req, p_action, p_reason });
 export const requisitionReady = (p_req: string) => rpc<void>("requisition_ready", { p_req });
+// ---- Requisition messages (approver <-> requester chat) --------------------
+export async function fetchReqMessages(reqId: string): Promise<ReqMessage[]> {
+  const { data, error } = await supabase.from("requisition_messages").select("*").eq("requisition_id", reqId).order("created_at");
+  if (error) throw new Error(error.message);
+  return (data ?? []) as ReqMessage[];
+}
+export const reqMessagePost = (reqId: string, body: string) => rpc<string>("req_message_post", { p_req: reqId, p_body: body });
+export const reqMessagesSeen = (reqId: string) => rpc<void>("req_messages_seen", { p_req: reqId });
+export async function fetchReqUnread(): Promise<Record<string, number>> {
+  const { data, error } = await supabase.rpc("req_unread");
+  if (error) throw new Error(error.message);
+  const m: Record<string, number> = {};
+  ((data as { requisition_id: string; n: number }[] | null) ?? []).forEach((r) => { m[r.requisition_id] = Number(r.n); });
+  return m;
+}
 export const requisitionCollect = (p_req: string, lines: { item_id: string; qty: number }[]) =>
   rpc<string>("requisition_collect", { p_req, p_lines: lines });
 export const dispatchCreate = (p_branch: string, lines: { item_id: string; qty: number }[], note: string | null) =>
