@@ -190,7 +190,7 @@ export interface ReqLine {
   item_id: string;
   qty: number;
   collected: number;
-  items: { sku: string; name: string; packaging: string | null; pack_size: string | null } | null;
+  items: { sku: string; name: string; packaging: string | null; pack_size: string | null; company: string | null } | null;
 }
 
 export interface Requisition {

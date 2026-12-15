@@ -238,7 +238,7 @@ function MyRequisitions({ reqs }: { reqs: Requisition[] }) {
         <div className="panel" key={r.id}>
           <div className="ph"><div style={{ display: "flex", alignItems: "center", gap: 10 }}><h3>{r.ref}</h3><span className="sub2">{fmtDate(r.created_at)}</span></div><Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge></div>
           <div style={{ padding: "12px 18px" }}>
-            {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}</span><b>{num(l.qty)}</b></div>)}
+            {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}{l.items?.company ? <div className="sub">{l.items.company}</div> : null}</span><b>{num(l.qty)}</b></div>)}
             {r.note && <div className="hint" style={{ marginTop: 10, borderLeftColor: "var(--indigo, #6366f1)" }}>📝 Note / missing items: {r.note}</div>}
             {r.status === "Rejected" && r.reject_reason && <div className="sub" style={{ marginTop: 8 }}>Reason: {r.reject_reason}</div>}
             {r.status === "Ready" && <div className="sub" style={{ marginTop: 8 }}>📦 Ready at the warehouse — your receiver can collect it.</div>}

@@ -88,7 +88,7 @@ function Inbox({ reqs, onChanged, flash }: { reqs: Requisition[]; onChanged: () 
           </div>
           <div style={{ padding: "12px 18px" }}>
             {r.requisition_lines.map((l) => (
-              <div className="dnrow" key={l.id}><span>{l.items?.name}<div className="sub">{l.items?.packaging ?? ""} {l.items?.pack_size ?? ""}</div></span><b>{num(l.qty)}</b></div>
+              <div className="dnrow" key={l.id}><span>{l.items?.name}<div className="sub">{[l.items?.company, `${l.items?.packaging ?? ""} ${l.items?.pack_size ?? ""}`.trim()].filter(Boolean).join(" · ")}</div></span><b>{num(l.qty)}</b></div>
             ))}
             {r.note && <div className="hint" style={{ marginTop: 10, borderLeftColor: "var(--indigo, #6366f1)" }}>📝 Note / missing items: {r.note}</div>}
             {rejecting === r.id ? (
@@ -151,7 +151,7 @@ function History({ reqs }: { reqs: Requisition[] }) {
             <Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge>
           </div>
           <div style={{ padding: "12px 18px" }}>
-            {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}</span><b>{num(l.qty)}</b></div>)}
+            {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}{l.items?.company ? <div className="sub">{l.items.company}</div> : null}</span><b>{num(l.qty)}</b></div>)}
             {r.note && <div className="hint" style={{ marginTop: 10, borderLeftColor: "var(--indigo, #6366f1)" }}>📝 Note / missing items: {r.note}</div>}
             {r.status === "Rejected" && r.reject_reason && <div className="sub" style={{ marginTop: 8 }}>Reason: {r.reject_reason}</div>}
             <ReqTimeline r={r} />

@@ -568,7 +568,7 @@ function RequisitionsTab({ reqs, dispatches, onChanged, flash }: { reqs: Requisi
             </div>
             <div style={{ padding: "12px 18px" }}>
               {r.requisition_lines.map((l) => (
-                <div className="dnrow" key={l.id}><span>{l.items?.name}</span><b>{num(l.qty)}{l.collected > 0 && l.collected < l.qty ? ` · got ${num(l.collected)}` : ""}</b></div>
+                <div className="dnrow" key={l.id}><span>{l.items?.name}{l.items?.company ? <div className="sub">{l.items.company}</div> : null}</span><b>{num(l.qty)}{l.collected > 0 && l.collected < l.qty ? ` · got ${num(l.collected)}` : ""}</b></div>
               ))}
               {r.note && <div className="hint" style={{ marginTop: 10, borderLeftColor: "var(--indigo, #6366f1)" }}>📝 Note / missing items: {r.note}</div>}
               {r.status === "Rejected" && r.reject_reason && <div className="sub" style={{ marginTop: 8 }}>Reason: {r.reject_reason}</div>}
