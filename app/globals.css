@@ -209,3 +209,26 @@ td.act{text-align:right;white-space:nowrap;}
   .content{padding:16px;}
   .topbar{padding:0 16px;}
 }
+
+/* phones: collapse multi-column forms, tighten chrome, keep wide docs/tables scrollable */
+@media(max-width:600px){
+  .row2,.row3{grid-template-columns:1fr;}
+  .kpis{grid-template-columns:1fr 1fr;gap:10px;}
+  .content{padding:12px;}
+  .panel .ph{padding:12px 14px;flex-wrap:wrap;}
+  th,td{padding:10px 12px;}
+  .topbar{padding:0 12px;min-height:54px;gap:10px 8px;}
+  .topbar h1{font-size:15px;flex:1 1 100%;}
+  .topLogout span{display:none;}
+  .topLogout{padding:9px 11px;}
+  .toolbar .search{flex:1 1 100%;width:100%;max-width:none;}
+  .overlay{padding:10px;}
+  .modal.wide{width:100%;}
+  .modal .mb{max-height:74vh;}
+  .po-doc{padding:16px;overflow-x:auto;}
+  .usage-report{overflow-x:auto;}
+  .bellpop{position:fixed;top:64px;right:10px;left:10px;width:auto;max-width:none;}
+}
+@media(max-width:400px){
+  .kpis{grid-template-columns:1fr;}
+}
