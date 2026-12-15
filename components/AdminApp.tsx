@@ -1563,6 +1563,7 @@ function SchedulingPanel({ cfg, onChanged, flash }: { cfg: Record<string, string
     req_open: cfg.req_open ?? "11:00", req_close: cfg.req_close ?? "12:00",
     dispatch_open: cfg.dispatch_open ?? "13:00", dispatch_close: cfg.dispatch_close ?? "16:00",
     enforce_windows: cfg.enforce_windows ?? "true", require_inventory: cfg.require_inventory ?? "true",
+    one_req_per_day: cfg.one_req_per_day ?? "false",
   });
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -1571,6 +1572,7 @@ function SchedulingPanel({ cfg, onChanged, flash }: { cfg: Record<string, string
     timezone: cfg.timezone ?? "Asia/Karachi", req_open: cfg.req_open ?? "11:00", req_close: cfg.req_close ?? "12:00",
     dispatch_open: cfg.dispatch_open ?? "13:00", dispatch_close: cfg.dispatch_close ?? "16:00",
     enforce_windows: cfg.enforce_windows ?? "true", require_inventory: cfg.require_inventory ?? "true",
+    one_req_per_day: cfg.one_req_per_day ?? "false",
   }); }, [cfg, dirty]);
   const set = (k: keyof typeof f, v: string) => { setDirty(true); setF((s) => ({ ...s, [k]: v })); };
   async function save() {
@@ -1597,6 +1599,9 @@ function SchedulingPanel({ cfg, onChanged, flash }: { cfg: Record<string, string
         </div>
         <div className="field"><label>Require branch inventory before ordering?</label>
           <select value={f.require_inventory} onChange={(e) => set("require_inventory", e.target.value)}><option value="true">Yes — must submit inventory first</option><option value="false">No</option></select></div>
+        <div className="field"><label>One requisition per branch per day?</label>
+          <select value={f.one_req_per_day} onChange={(e) => set("one_req_per_day", e.target.value)}><option value="true">Yes — each branch can order only once a day</option><option value="false">No — multiple orders allowed</option></select>
+          <div className="sub" style={{ marginTop: 4 }}>Counts per branch, whoever raises it (the branch manager or FnB). A rejected requisition doesn&apos;t use up the day.</div></div>
         <button className="btn" disabled={busy} onClick={save}><Check size={15} /> Save timings</button>
       </div>
     </div>

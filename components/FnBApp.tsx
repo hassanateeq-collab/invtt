@@ -47,7 +47,7 @@ export function FnBApp({ profile }: { profile: Profile }) {
     <Shell brandSub="FnB · All branches" groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? "FnB"} whoSub={profile.email ?? "FnB manager"} onSignOut={() => signOut()}
       title={TITLES[tab]} topRight={<><div className="spacer-top" /><InstallApp /><NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }} onItemClick={() => setTab("requisitions")} /><div className="wh-pill"><span className="d" /> FnB · all branches</div></>}>
-      {tab === "order" && <OrderTab branches={branches} items={items} cfg={cfg} inv={inv} onChanged={refresh} flash={flash} />}
+      {tab === "order" && <OrderTab branches={branches} items={items} cfg={cfg} inv={inv} reqs={reqs} onChanged={refresh} flash={flash} />}
       {tab === "requisitions" && <ReqList reqs={reqs} unread={unread} onChat={openChat} />}
       {chat && <ReqChat reqId={chat.id} reqRef={chat.ref} role={profile.role} canPost={chat.canPost} lockedReason={chat.lockedReason} onClose={() => { setChat(null); refresh(); }} />}
       <Toast msg={toast} />
@@ -55,8 +55,8 @@ export function FnBApp({ profile }: { profile: Profile }) {
   );
 }
 
-function OrderTab({ branches, items, cfg, inv, onChanged, flash }: {
-  branches: Location[]; items: Item[]; cfg: Record<string, string>; inv: BranchInventory[]; onChanged: () => Promise<void>; flash: (m: string) => void;
+function OrderTab({ branches, items, cfg, inv, reqs, onChanged, flash }: {
+  branches: Location[]; items: Item[]; cfg: Record<string, string>; inv: BranchInventory[]; reqs: Requisition[]; onChanged: () => Promise<void>; flash: (m: string) => void;
 }) {
   const [branch, setBranch] = useState("");
   const [q, setQ] = useState("");
@@ -70,8 +70,11 @@ function OrderTab({ branches, items, cfg, inv, onChanged, flash }: {
   const needInv = cfg.require_inventory === "true";
   const submitted = inv.some((i) => i.branch === branch && i.for_date === today);
   const orderWindow = windowOpen(cfg, "req");
-  const canOrder = (!needInv || submitted) && orderWindow;
-  const reason = (needInv && !submitted) ? `${branch} hasn't submitted today's inventory yet — ordering is blocked until they do.`
+  const onePerDay = cfg.one_req_per_day === "true";
+  const orderedToday = reqs.some((r) => r.branch === branch && r.status !== "Rejected" && new Date(r.created_at).toLocaleDateString("en-CA", { timeZone: tz }) === today);
+  const canOrder = (!needInv || submitted) && orderWindow && !(onePerDay && orderedToday);
+  const reason = (onePerDay && orderedToday) ? `${branch} has already placed today's requisition — please wait 24 hours before ordering again.`
+    : (needInv && !submitted) ? `${branch} hasn't submitted today's inventory yet — ordering is blocked until they do.`
     : !orderWindow ? `Ordering opens ${fmt12(cfg.req_open, "11:00")}–${fmt12(cfg.req_close, "12:00")} (${tz}).` : "";
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();

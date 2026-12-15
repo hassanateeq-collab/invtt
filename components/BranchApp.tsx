@@ -58,8 +58,12 @@ export function BranchApp({ profile }: { profile: Profile }) {
   const needInv = cfg.require_inventory === "true";
   const submittedToday = inv.some((i) => i.branch === branch && i.for_date === today);
   const orderWindow = windowOpen(cfg, "req");
-  const canOrder = (!needInv || submittedToday) && orderWindow;
-  const orderReason = (needInv && !submittedToday)
+  const onePerDay = cfg.one_req_per_day === "true";
+  const orderedToday = reqs.some((r) => r.branch === branch && r.status !== "Rejected" && new Date(r.created_at).toLocaleDateString("en-CA", { timeZone: tz }) === today);
+  const canOrder = (!needInv || submittedToday) && orderWindow && !(onePerDay && orderedToday);
+  const orderReason = (onePerDay && orderedToday)
+    ? "You've already placed today's requisition — please wait 24 hours before ordering again."
+    : (needInv && !submittedToday)
     ? "Submit today's inventory first, then you can place a requisition."
     : !orderWindow
       ? `Ordering opens ${fmt12(cfg.req_open, "11:00")}–${fmt12(cfg.req_close, "12:00")} (${tz}).`
