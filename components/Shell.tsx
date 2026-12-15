@@ -1,5 +1,5 @@
 "use client";
-import { LogOut, PanelLeft, ChevronDown } from "lucide-react";
+import { LogOut, PanelLeft, ChevronDown, Menu } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cx } from "@/lib/ui";
 
@@ -19,11 +19,13 @@ export function Shell({ brandSub, groups, active, onNav, whoName, whoSub, onSign
   children: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({});
   const toggleGroup = (g: string) => setClosedGroups((s) => ({ ...s, [g]: !s[g] }));
   const initials = whoName.split(" ").map((s) => s[0]).join("").slice(0, 2).toUpperCase() || "U";
   return (
-    <div className={cx("app", collapsed && "collapsed")}>
+    <div className={cx("app", collapsed && "collapsed", mobileOpen && "navopen")}>
+      {mobileOpen && <div className="scrim" onClick={() => setMobileOpen(false)} />}
       <aside className="side">
         <div className="brand">
           <button className="sidetoggle" onClick={() => setCollapsed((c) => !c)} title={collapsed ? "Expand menu" : "Collapse menu"}>
@@ -44,7 +46,7 @@ export function Shell({ brandSub, groups, active, onNav, whoName, whoSub, onSign
                   <ChevronDown size={14} className="navgrp-chev" />
                 </button>
                 {(!closed || collapsed) && g.items.map((it) => (
-                  <button key={it.key} className={cx("navitem", active === it.key && "active")} onClick={() => onNav(it.key)} title={it.label}>
+                  <button key={it.key} className={cx("navitem", active === it.key && "active")} onClick={() => { onNav(it.key); setMobileOpen(false); }} title={it.label}>
                     {it.icon}<span>{it.label}</span>
                     {typeof it.count === "number" && it.count > 0 && <span className={cx("count", it.warn && "warn")}>{it.count}</span>}
                   </button>
@@ -60,6 +62,7 @@ export function Shell({ brandSub, groups, active, onNav, whoName, whoSub, onSign
       </aside>
       <div className="main">
         <div className="topbar">
+          <button className="mobnav" onClick={() => setMobileOpen(true)} aria-label="Open menu"><Menu size={20} /></button>
           <h1>{title}</h1>
           {topRight}
           <button className="topLogout" onClick={onSignOut} title="Sign out">
