@@ -19,7 +19,8 @@ export function FnBApp({ profile }: { profile: Profile }) {
   const [inv, setInv] = useState<BranchInventory[]>([]);
   const [notifs, setNotifs] = useState<Notification[]>([]);
   const [unread, setUnread] = useState<Record<string, number>>({});
-  const [chat, setChat] = useState<{ id: string; ref: string } | null>(null);
+  const [chat, setChat] = useState<{ id: string; ref: string; canPost: boolean; lockedReason?: string } | null>(null);
+  const openChat = (r: Requisition) => setChat({ id: r.id, ref: r.ref, canPost: r.status === "Pending", lockedReason: "This requisition is closed — messaging is read-only." });
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
@@ -47,8 +48,8 @@ export function FnBApp({ profile }: { profile: Profile }) {
       whoName={profile.full_name ?? "FnB"} whoSub={profile.email ?? "FnB manager"} onSignOut={() => signOut()}
       title={TITLES[tab]} topRight={<><div className="spacer-top" /><InstallApp /><NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }} onItemClick={() => setTab("requisitions")} /><div className="wh-pill"><span className="d" /> FnB · all branches</div></>}>
       {tab === "order" && <OrderTab branches={branches} items={items} cfg={cfg} inv={inv} onChanged={refresh} flash={flash} />}
-      {tab === "requisitions" && <ReqList reqs={reqs} unread={unread} onChat={(r) => setChat({ id: r.id, ref: r.ref })} />}
-      {chat && <ReqChat reqId={chat.id} reqRef={chat.ref} role={profile.role} onClose={() => { setChat(null); refresh(); }} />}
+      {tab === "requisitions" && <ReqList reqs={reqs} unread={unread} onChat={openChat} />}
+      {chat && <ReqChat reqId={chat.id} reqRef={chat.ref} role={profile.role} canPost={chat.canPost} lockedReason={chat.lockedReason} onClose={() => { setChat(null); refresh(); }} />}
       <Toast msg={toast} />
     </Shell>
   );

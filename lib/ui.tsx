@@ -281,7 +281,7 @@ export function ChatButton({ n, onClick }: { n: number; onClick: () => void }) {
   );
 }
 
-export function ReqChat({ reqId, reqRef, role, onClose }: { reqId: string; reqRef: string; role: string; onClose: () => void }) {
+export function ReqChat({ reqId, reqRef, role, canPost, lockedReason, onClose }: { reqId: string; reqRef: string; role: string; canPost: boolean; lockedReason?: string; onClose: () => void }) {
   const [msgs, setMsgs] = useState<ReqMessage[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -311,15 +311,19 @@ export function ReqChat({ reqId, reqRef, role, onClose }: { reqId: string; reqRe
   return (
     <Modal title={`Messages · ${reqRef}`} onClose={onClose}
       footer={
-        <div style={{ display: "flex", gap: 8, width: "100%" }}>
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Type a message…"
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
-            style={{ flex: 1, border: "1px solid var(--line)", borderRadius: 8, padding: "10px 12px", fontSize: 13.5, outline: "none", fontFamily: "inherit" }} />
-          <button className="btn" disabled={busy || !text.trim()} onClick={send}><Send size={15} /> Send</button>
-        </div>
+        canPost ? (
+          <div style={{ display: "flex", gap: 8, width: "100%" }}>
+            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Type a message…"
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+              style={{ flex: 1, border: "1px solid var(--line)", borderRadius: 8, padding: "10px 12px", fontSize: 13.5, outline: "none", fontFamily: "inherit" }} />
+            <button className="btn" disabled={busy || !text.trim()} onClick={send}><Send size={15} /> Send</button>
+          </div>
+        ) : (
+          <div className="sub" style={{ width: "100%", textAlign: "center", padding: "4px 0" }}>🔒 {lockedReason ?? "Read-only"}</div>
+        )
       }>
       <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: "52vh", overflow: "auto", paddingRight: 2 }}>
-        {msgs.length === 0 ? <div className="empty">No messages yet. Ask the requester about this requisition.</div> : msgs.map((m) => {
+        {msgs.length === 0 ? <div className="empty">{canPost ? "No messages yet. Ask the requester about this requisition." : "No messages yet."}</div> : msgs.map((m) => {
           const mine = sideOf(m.from_role) === mySide;
           return (
             <div key={m.id} style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "82%" }}>

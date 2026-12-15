@@ -17,7 +17,8 @@ export function ApproverApp({ profile }: { profile: Profile }) {
   const [notifs, setNotifs] = useState<Notification[]>([]);
   const [inv, setInv] = useState<BranchInventory[]>([]);
   const [unread, setUnread] = useState<Record<string, number>>({});
-  const [chat, setChat] = useState<{ id: string; ref: string } | null>(null);
+  const [chat, setChat] = useState<{ id: string; ref: string; canPost: boolean; lockedReason?: string } | null>(null);
+  const openChat = (r: Requisition) => setChat({ id: r.id, ref: r.ref, canPost: r.status === "Pending", lockedReason: "This requisition is closed — messaging is read-only." });
   const [toast, setToast] = useState<string | null>(null);
   const lastUnseen = useRef<number>(0);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3500); };
@@ -60,11 +61,11 @@ export function ApproverApp({ profile }: { profile: Profile }) {
     <Shell brandSub="Approver" groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? "Approver"} whoSub={profile.email ?? "Admin · Approver"} onSignOut={() => signOut()}
       title={TITLES[tab]} topRight={bell}>
-      {tab === "pending" && <Inbox reqs={pending} unread={unread} onChat={(r) => setChat({ id: r.id, ref: r.ref })} onChanged={refresh} flash={flash} />}
+      {tab === "pending" && <Inbox reqs={pending} unread={unread} onChat={openChat} onChanged={refresh} flash={flash} />}
       {tab === "inventory" && <InventoryView inv={inv} />}
-      {tab === "history" && <History reqs={reqs.filter((r) => r.status !== "Pending")} unread={unread} onChat={(r) => setChat({ id: r.id, ref: r.ref })} />}
+      {tab === "history" && <History reqs={reqs.filter((r) => r.status !== "Pending")} unread={unread} onChat={openChat} />}
       {tab === "costing" && <CostingTab />}
-      {chat && <ReqChat reqId={chat.id} reqRef={chat.ref} role={profile.role} onClose={() => { setChat(null); refresh(); }} />}
+      {chat && <ReqChat reqId={chat.id} reqRef={chat.ref} role={profile.role} canPost={chat.canPost} lockedReason={chat.lockedReason} onClose={() => { setChat(null); refresh(); }} />}
       <Toast msg={toast} />
     </Shell>
   );

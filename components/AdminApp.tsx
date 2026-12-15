@@ -41,7 +41,8 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const [notifs, setNotifs] = useState<Notification[]>([]);
   const [pos, setPos] = useState<PurchaseOrder[]>([]);
   const [unread, setUnread] = useState<Record<string, number>>({});
-  const [chat, setChat] = useState<{ id: string; ref: string } | null>(null);
+  const [chat, setChat] = useState<{ id: string; ref: string; canPost: boolean; lockedReason?: string } | null>(null);
+  const openChat = (r: Requisition) => setChat({ id: r.id, ref: r.ref, canPost: false, lockedReason: "Read-only — only Preha and the requester can message." });
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
@@ -101,7 +102,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "whdaily" && <WhDailyTab flash={flash} tz={cfg.timezone || "Asia/Karachi"} />}
       {tab === "receive" && <ReceiveTab items={items} reports={reports} vendors={vendors} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "reports" && <ReportsTab reports={reports} />}
-      {tab === "requisitions" && <RequisitionsTab reqs={reqs} dispatches={dispatches} unread={unread} onChat={(r) => setChat({ id: r.id, ref: r.ref })} onChanged={refresh} flash={flash} />}
+      {tab === "requisitions" && <RequisitionsTab reqs={reqs} dispatches={dispatches} unread={unread} onChat={openChat} onChanged={refresh} flash={flash} />}
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
       {tab === "dispatches" && <DispatchesTab dispatches={dispatches} reqs={reqs} onChanged={refresh} flash={flash} />}
       {tab === "usage" && <UsageTab usage={usage} locations={locations} />}
@@ -111,7 +112,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "users" && <UsersTab users={users} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "vendors" && <VendorsTab vendors={vendors} onChanged={refresh} flash={flash} />}
       {tab === "settings" && <SettingsTab options={options} locations={locations} receivers={receivers} cfg={cfg} onChanged={refresh} flash={flash} />}
-      {chat && <ReqChat reqId={chat.id} reqRef={chat.ref} role={profile.role} onClose={() => { setChat(null); refresh(); }} />}
+      {chat && <ReqChat reqId={chat.id} reqRef={chat.ref} role={profile.role} canPost={chat.canPost} lockedReason={chat.lockedReason} onClose={() => { setChat(null); refresh(); }} />}
       <Toast msg={toast} />
     </Shell>
   );
