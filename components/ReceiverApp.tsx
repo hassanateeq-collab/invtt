@@ -67,6 +67,7 @@ export function ReceiverApp({ profile }: { profile: Profile }) {
             </div>
             <div style={{ padding: "12px 18px" }}>
               {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}</span><b>{num(l.qty)}</b></div>)}
+              {r.note && <div className="hint" style={{ marginTop: 10, borderLeftColor: "var(--indigo, #6366f1)" }}>📝 Note / missing items: {r.note}</div>}
               <button className="btn" style={{ marginTop: 12 }} onClick={() => setCheckout(r)}><PackageCheck size={15} /> Check items & check out</button>
             </div>
           </div>

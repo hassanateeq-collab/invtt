@@ -570,6 +570,7 @@ function RequisitionsTab({ reqs, dispatches, onChanged, flash }: { reqs: Requisi
               {r.requisition_lines.map((l) => (
                 <div className="dnrow" key={l.id}><span>{l.items?.name}</span><b>{num(l.qty)}{l.collected > 0 && l.collected < l.qty ? ` · got ${num(l.collected)}` : ""}</b></div>
               ))}
+              {r.note && <div className="hint" style={{ marginTop: 10, borderLeftColor: "var(--indigo, #6366f1)" }}>📝 Note / missing items: {r.note}</div>}
               {r.status === "Rejected" && r.reject_reason && <div className="sub" style={{ marginTop: 8 }}>Reason: {r.reject_reason}</div>}
               <ReqTimeline r={{ ...r, received_by: d?.received_by ?? null, remarks: d?.remarks ?? null, dn: d?.dn ?? null }} />
               {r.status === "Pending" && <div className="sub" style={{ marginTop: 10 }}>⏳ Awaiting approval from Preha (Approver).</div>}

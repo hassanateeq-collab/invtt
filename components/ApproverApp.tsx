@@ -90,7 +90,7 @@ function Inbox({ reqs, onChanged, flash }: { reqs: Requisition[]; onChanged: () 
             {r.requisition_lines.map((l) => (
               <div className="dnrow" key={l.id}><span>{l.items?.name}<div className="sub">{l.items?.packaging ?? ""} {l.items?.pack_size ?? ""}</div></span><b>{num(l.qty)}</b></div>
             ))}
-            {r.note && <div className="sub" style={{ marginTop: 8 }}>Note: {r.note}</div>}
+            {r.note && <div className="hint" style={{ marginTop: 10, borderLeftColor: "var(--indigo, #6366f1)" }}>📝 Note / missing items: {r.note}</div>}
             {rejecting === r.id ? (
               <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
                 <input className="qtyinput" style={{ flex: 1, width: "auto", textAlign: "left" }} autoFocus placeholder="Reason (required)" value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -152,6 +152,7 @@ function History({ reqs }: { reqs: Requisition[] }) {
           </div>
           <div style={{ padding: "12px 18px" }}>
             {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}</span><b>{num(l.qty)}</b></div>)}
+            {r.note && <div className="hint" style={{ marginTop: 10, borderLeftColor: "var(--indigo, #6366f1)" }}>📝 Note / missing items: {r.note}</div>}
             {r.status === "Rejected" && r.reject_reason && <div className="sub" style={{ marginTop: 8 }}>Reason: {r.reject_reason}</div>}
             <ReqTimeline r={r} />
           </div>
