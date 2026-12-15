@@ -3,7 +3,7 @@ import { useEffect, useState, useCallback } from "react";
 import { PackageCheck, UserCheck, Check, ClipboardList } from "lucide-react";
 import type { Profile, Requisition, Receiver, ReqLine, Notification } from "@/lib/types";
 import { fetchRequisitions, fetchReceivers, receiverCheckout, signOut, fetchNotifications, notificationsMarkSeen } from "@/lib/api";
-import { num, fmtDate, Modal, Badge, Toast, NotifBell, InstallApp } from "@/lib/ui";
+import { num, fmtDate, Modal, Badge, Toast, NotifBell, InstallApp, itemLineMeta } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 export function ReceiverApp({ profile }: { profile: Profile }) {
@@ -66,7 +66,7 @@ export function ReceiverApp({ profile }: { profile: Profile }) {
               <Badge tone="indigo">Ready</Badge>
             </div>
             <div style={{ padding: "12px 18px" }}>
-              {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}{l.items?.company ? <div className="sub">{l.items.company}</div> : null}</span><b>{num(l.qty)}</b></div>)}
+              {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}{itemLineMeta(l.items) && <div className="sub">{itemLineMeta(l.items)}</div>}</span><b>{num(l.qty)}</b></div>)}
               {r.note && <div className="hint" style={{ marginTop: 10, borderLeftColor: "var(--indigo, #6366f1)" }}>📝 Note / missing items: {r.note}</div>}
               <button className="btn" style={{ marginTop: 12 }} onClick={() => setCheckout(r)}><PackageCheck size={15} /> Check items & check out</button>
             </div>

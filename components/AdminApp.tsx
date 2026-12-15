@@ -11,7 +11,7 @@ import {
   itemUpsert, itemDelete, itemsImport, stockAdjust, receiveBatch, fileToBill, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
 } from "@/lib/api";
-import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell, cx, BillViewer, InstallApp } from "@/lib/ui";
+import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell, cx, BillViewer, InstallApp, itemLineMeta } from "@/lib/ui";
 import type { Notification, PurchaseOrder, CostingRow, CostingDetail, BranchSpendRow, BranchSpendDetail } from "@/lib/types";
 import { Shell, type NavGroup } from "@/components/Shell";
 
@@ -341,7 +341,7 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
   const cats = options.filter((o) => o.kind === "category").map((o) => o.value);
   const pkgs = options.filter((o) => o.kind === "packaging").map((o) => o.value);
   const [f, setF] = useState({
-    name: item?.name ?? "", company: item?.company ?? "", category: item?.category ?? "",
+    name: item?.name ?? "", company: item?.company ?? "", vendor: item?.vendor ?? "", category: item?.category ?? "",
     packaging: item?.packaging ?? "", pack_size: item?.pack_size ?? "", unit_price: String(item?.unit_price ?? ""),
     wh_qty: String(item?.wh_qty ?? ""),
   });
@@ -350,7 +350,7 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
   async function save() {
     setBusy(true);
     try {
-      await itemUpsert({ id: item?.id, name: f.name.trim(), company: f.company.trim() || null, category: f.category.trim() || null,
+      await itemUpsert({ id: item?.id, name: f.name.trim(), company: f.company.trim() || null, vendor: f.vendor.trim() || null, category: f.category.trim() || null,
         packaging: f.packaging.trim() || null, pack_size: f.pack_size.trim() || null, unit_price: Number(f.unit_price) || 0,
         wh_qty: f.wh_qty === "" ? null : Number(f.wh_qty) || 0 });
       onSaved(item ? "Item updated" : "Item added");
@@ -362,18 +362,19 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
       <div className="field"><label>Item name</label><input value={f.name} onChange={(e) => set("name", e.target.value)} /></div>
       <div className="row2">
         <div className="field"><label>Company / brand</label><input value={f.company} onChange={(e) => set("company", e.target.value)} /></div>
+        <div className="field"><label>Vendor / supplier</label><input value={f.vendor} onChange={(e) => set("vendor", e.target.value)} placeholder="Supplier name" /></div>
+      </div>
+      <div className="row2">
         <div className="field"><label>Category</label>
           <input list="opt-categories" value={f.category} onChange={(e) => set("category", e.target.value)} placeholder="Pick or type…" />
           <datalist id="opt-categories">{cats.map((c) => <option key={c} value={c} />)}</datalist>
         </div>
-      </div>
-      <div className="row2">
         <div className="field"><label>Packaging</label>
           <input list="opt-packaging" placeholder="BOX / PCS / KG" value={f.packaging} onChange={(e) => set("packaging", e.target.value)} />
           <datalist id="opt-packaging">{pkgs.map((p) => <option key={p} value={p} />)}</datalist>
         </div>
-        <div className="field"><label>Weight / pack size</label><input placeholder="1 KG" value={f.pack_size} onChange={(e) => set("pack_size", e.target.value)} /></div>
       </div>
+      <div className="field"><label>Weight / pack size</label><input placeholder="1 KG" value={f.pack_size} onChange={(e) => set("pack_size", e.target.value)} /></div>
       <div className="row2">
         <div className="field"><label>Unit price</label><input type="number" value={f.unit_price} onChange={(e) => set("unit_price", e.target.value)} /></div>
         <div className="field"><label>Warehouse stock</label><input type="number" value={f.wh_qty} onChange={(e) => set("wh_qty", e.target.value)} placeholder="0" /></div>
@@ -568,7 +569,7 @@ function RequisitionsTab({ reqs, dispatches, onChanged, flash }: { reqs: Requisi
             </div>
             <div style={{ padding: "12px 18px" }}>
               {r.requisition_lines.map((l) => (
-                <div className="dnrow" key={l.id}><span>{l.items?.name}{l.items?.company ? <div className="sub">{l.items.company}</div> : null}</span><b>{num(l.qty)}{l.collected > 0 && l.collected < l.qty ? ` · got ${num(l.collected)}` : ""}</b></div>
+                <div className="dnrow" key={l.id}><span>{l.items?.name}{itemLineMeta(l.items) && <div className="sub">{itemLineMeta(l.items)}</div>}</span><b>{num(l.qty)}{l.collected > 0 && l.collected < l.qty ? ` · got ${num(l.collected)}` : ""}</b></div>
               ))}
               {r.note && <div className="hint" style={{ marginTop: 10, borderLeftColor: "var(--indigo, #6366f1)" }}>📝 Note / missing items: {r.note}</div>}
               {r.status === "Rejected" && r.reject_reason && <div className="sub" style={{ marginTop: 8 }}>Reason: {r.reject_reason}</div>}

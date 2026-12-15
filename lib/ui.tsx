@@ -9,6 +9,13 @@ export const money = (n: number | null | undefined) => "Rs " + Math.round(Number
 export const num = (n: number | null | undefined) => (Number(n) || 0).toLocaleString();
 export const cx = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
 
+// One-line item detail for requisition rows: company · vendor · packaging size · category (no price)
+export function itemLineMeta(it?: { company?: string | null; vendor?: string | null; packaging?: string | null; pack_size?: string | null; category?: string | null } | null): string {
+  if (!it) return "";
+  const pack = `${it.packaging ?? ""} ${it.pack_size ?? ""}`.trim();
+  return [it.company, it.vendor, pack, it.category].filter(Boolean).join(" · ");
+}
+
 export function fmtDate(iso: string | null | undefined) {
   if (!iso) return "";
   const d = new Date(iso);

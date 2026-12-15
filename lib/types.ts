@@ -147,6 +147,7 @@ export interface Item {
   sku: string;
   name: string;
   company: string | null;
+  vendor: string | null;
   category: string | null;
   packaging: string | null;
   pack_size: string | null;
@@ -190,7 +191,7 @@ export interface ReqLine {
   item_id: string;
   qty: number;
   collected: number;
-  items: { sku: string; name: string; packaging: string | null; pack_size: string | null; company: string | null } | null;
+  items: { sku: string; name: string; packaging: string | null; pack_size: string | null; company: string | null; vendor: string | null; category: string | null } | null;
 }
 
 export interface Requisition {

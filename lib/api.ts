@@ -43,7 +43,7 @@ export async function fetchStock(location?: string): Promise<StockRow[]> {
   return (data ?? []) as StockRow[];
 }
 const REQ_SELECT =
-  "*, requisition_lines(*, items(sku,name,packaging,pack_size,company))";
+  "*, requisition_lines(*, items(sku,name,packaging,pack_size,company,vendor,category))";
 export async function fetchRequisitions(): Promise<Requisition[]> {
   const { data, error } = await supabase.from("requisitions").select(REQ_SELECT)
     .order("created_at", { ascending: false }).limit(200);

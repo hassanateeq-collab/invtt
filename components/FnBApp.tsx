@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, useCallback } from "react";
 import { Send, ClipboardList, Search } from "lucide-react";
 import type { Profile, Location, Item, Requisition, BranchInventory, Notification } from "@/lib/types";
 import { fetchLocations, fetchItems, fetchRequisitions, requisitionCreate, signOut, fetchConfig, fetchBranchInventory, fetchNotifications, notificationsMarkSeen } from "@/lib/api";
-import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12, NotifBell, InstallApp } from "@/lib/ui";
+import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12, NotifBell, InstallApp, itemLineMeta } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "order" | "requisitions";
@@ -140,7 +140,7 @@ function ReqList({ reqs }: { reqs: Requisition[] }) {
             <Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge>
           </div>
           <div style={{ padding: "12px 18px" }}>
-            {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}{l.items?.company ? <div className="sub">{l.items.company}</div> : null}</span><b>{num(l.qty)}</b></div>)}
+            {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}{itemLineMeta(l.items) && <div className="sub">{itemLineMeta(l.items)}</div>}</span><b>{num(l.qty)}</b></div>)}
             {r.note && <div className="hint" style={{ marginTop: 10, borderLeftColor: "var(--indigo, #6366f1)" }}>📝 Note / missing items: {r.note}</div>}
             {r.status === "Rejected" && r.reject_reason && <div className="sub" style={{ marginTop: 8 }}>Reason: {r.reject_reason}</div>}
             <ReqTimeline r={r} />
