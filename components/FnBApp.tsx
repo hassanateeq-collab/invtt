@@ -71,9 +71,11 @@ function OrderTab({ branches, items, cfg, inv, reqs, onChanged, flash }: {
   const submitted = inv.some((i) => i.branch === branch && i.for_date === today);
   const orderWindow = windowOpen(cfg, "req");
   const onePerDay = cfg.one_req_per_day === "true";
-  const orderedToday = reqs.some((r) => r.branch === branch && r.status !== "Rejected" && new Date(r.created_at).toLocaleDateString("en-CA", { timeZone: tz }) === today);
-  const canOrder = (!needInv || submitted) && orderWindow && !(onePerDay && orderedToday);
-  const reason = (onePerDay && orderedToday) ? `${branch} has already placed today's requisition — please wait 24 hours before ordering again.`
+  const reqLimit = Math.max(1, Number(cfg.req_per_day_limit) || 1);
+  const todaysReqCount = reqs.filter((r) => r.branch === branch && r.status !== "Rejected" && new Date(r.created_at).toLocaleDateString("en-CA", { timeZone: tz }) === today).length;
+  const reachedLimit = onePerDay && todaysReqCount >= reqLimit;
+  const canOrder = (!needInv || submitted) && orderWindow && !reachedLimit;
+  const reason = reachedLimit ? `${branch} has reached today's requisition limit (${reqLimit}) — please wait 24 hours before ordering again.`
     : (needInv && !submitted) ? `${branch} hasn't submitted today's inventory yet — ordering is blocked until they do.`
     : !orderWindow ? `Ordering opens ${fmt12(cfg.req_open, "11:00")}–${fmt12(cfg.req_close, "12:00")} (${tz}).` : "";
   const rows = useMemo(() => {

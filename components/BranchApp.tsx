@@ -59,10 +59,12 @@ export function BranchApp({ profile }: { profile: Profile }) {
   const submittedToday = inv.some((i) => i.branch === branch && i.for_date === today);
   const orderWindow = windowOpen(cfg, "req");
   const onePerDay = cfg.one_req_per_day === "true";
-  const orderedToday = reqs.some((r) => r.branch === branch && r.status !== "Rejected" && new Date(r.created_at).toLocaleDateString("en-CA", { timeZone: tz }) === today);
-  const canOrder = (!needInv || submittedToday) && orderWindow && !(onePerDay && orderedToday);
-  const orderReason = (onePerDay && orderedToday)
-    ? "You've already placed today's requisition — please wait 24 hours before ordering again."
+  const reqLimit = Math.max(1, Number(cfg.req_per_day_limit) || 1);
+  const todaysReqCount = reqs.filter((r) => r.branch === branch && r.status !== "Rejected" && new Date(r.created_at).toLocaleDateString("en-CA", { timeZone: tz }) === today).length;
+  const reachedLimit = onePerDay && todaysReqCount >= reqLimit;
+  const canOrder = (!needInv || submittedToday) && orderWindow && !reachedLimit;
+  const orderReason = reachedLimit
+    ? `You've reached today's requisition limit (${reqLimit}) — please wait 24 hours before ordering again.`
     : (needInv && !submittedToday)
     ? "Submit today's inventory first, then you can place a requisition."
     : !orderWindow
