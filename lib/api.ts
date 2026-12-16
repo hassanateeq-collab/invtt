@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, ReqMessage } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, ReqMessage, Batch } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -116,6 +116,7 @@ export const requisitionCreate = (lines: { item_id: string; qty: number }[], not
 export const requisitionDecide = (p_req: string, p_action: "accept" | "reject", p_reason: string | null) =>
   rpc<void>("requisition_decide", { p_req, p_action, p_reason });
 export const requisitionReady = (p_req: string) => rpc<void>("requisition_ready", { p_req });
+export const requisitionPrepare = (p_req: string) => rpc<void>("requisition_prepare", { p_req });
 // ---- Requisition messages (approver <-> requester chat) --------------------
 export async function fetchReqMessages(reqId: string): Promise<ReqMessage[]> {
   const { data, error } = await supabase.from("requisition_messages").select("*").eq("requisition_id", reqId).order("created_at");
@@ -138,6 +139,21 @@ export const dispatchCreate = (p_branch: string, lines: { item_id: string; qty: 
 export const dispatchSend = (p_dispatch: string, note: string | null) =>
   rpc<string>("dispatch_send", { p_dispatch, p_note: note });
 export const dispatchReceive = (p_dispatch: string) => rpc<void>("dispatch_receive", { p_dispatch });
+
+// ---- FIFO batches (dated stock lots) ---------------------------------------
+export async function fetchBatches(location = "WH"): Promise<Batch[]> {
+  const { data, error } = await supabase.from("batches")
+    .select("*, items(sku,name,company,packaging,pack_size)")
+    .eq("location", location)
+    .order("exp_date", { ascending: true, nullsFirst: false })
+    .order("mfg_date", { ascending: true, nullsFirst: false })
+    .order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Batch[];
+}
+export const batchAdd = (p: { item_id: string; mfg: string | null; exp: string | null; qty: number; location?: string; unit_price?: number | null; note?: string | null }) =>
+  rpc<string>("batch_add", { p_item: p.item_id, p_mfg: p.mfg, p_exp: p.exp, p_qty: p.qty, p_location: p.location ?? "WH", p_unit_price: p.unit_price ?? null, p_note: p.note ?? null });
+export const batchDelete = (id: string) => rpc<void>("batch_delete", { p_id: id });
 
 // ---- Users (admin) ---------------------------------------------------------
 export async function fetchUsers(): Promise<UserRow[]> {

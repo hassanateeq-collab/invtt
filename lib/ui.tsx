@@ -24,6 +24,26 @@ export function fmtDate(iso: string | null | undefined) {
     d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: true });
 }
 
+// A plain date (YYYY-MM-DD) shown as "12 Oct 2026"
+export function fmtYMD(ymd: string | null | undefined) {
+  if (!ymd) return "—";
+  const d = new Date(ymd + "T00:00:00");
+  if (isNaN(d.getTime())) return ymd;
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+// Expiry status for a lot: days left + a tone/label for a Badge
+export function expiryStatus(exp: string | null | undefined, soonDays = 30): { label: string; tone: BadgeTone; days: number | null } {
+  if (!exp) return { label: "No expiry", tone: "gray", days: null };
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const d = new Date(exp + "T00:00:00");
+  const days = Math.round((d.getTime() - today.getTime()) / 86400000);
+  if (days < 0) return { label: `Expired ${-days}d ago`, tone: "red", days };
+  if (days === 0) return { label: "Expires today", tone: "red", days };
+  if (days <= soonDays) return { label: `${days}d left`, tone: "amber", days };
+  return { label: `${days}d left`, tone: "green", days };
+}
+
 // Local date (YYYY-MM-DD) and HH:MM in the configured timezone
 export function localToday(tz: string) {
   try { return new Date().toLocaleDateString("en-CA", { timeZone: tz }); } catch { return new Date().toISOString().slice(0, 10); }
@@ -53,7 +73,8 @@ export function windowOpen(cfg: Record<string, string>, kind: "req" | "dispatch"
 // Requisition lifecycle tracker — shown to everyone
 export function ReqTimeline({ r }: { r: {
   status: string; raised_by: string | null; created_at: string;
-  decided_at: string | null; ready_at: string | null; ready_by: string | null; collected_at: string | null;
+  decided_at: string | null; prepared_at?: string | null; prepared_by?: string | null;
+  ready_at: string | null; ready_by: string | null; collected_at: string | null;
   received_by?: string | null; remarks?: string | null; dn?: string | null;
 } }) {
   const rejected = r.status === "Rejected";
@@ -62,6 +83,7 @@ export function ReqTimeline({ r }: { r: {
     rejected
       ? { label: "Rejected by Preha", at: r.decided_at, done: true, bad: true }
       : { label: "Approved by Preha", at: r.decided_at, done: !!r.decided_at },
+    { label: `Aligned by dispatcher${r.prepared_by ? ` · ${r.prepared_by}` : ""}`, at: r.prepared_at ?? null, done: !!r.prepared_at },
     { label: `Ready for collection${r.ready_by ? ` · ${r.ready_by}` : ""}`, at: r.ready_at, done: !!r.ready_at },
     { label: `Collected${r.received_by ? ` · ${r.received_by}` : ""}${r.dn ? ` · ${r.dn}` : ""}`, at: r.collected_at, done: !!r.collected_at },
   ];

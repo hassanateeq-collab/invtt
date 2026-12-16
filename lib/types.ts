@@ -1,4 +1,4 @@
-export type Role = "admin" | "branch" | "fnb" | "approver" | "receiver" | "accounts";
+export type Role = "admin" | "branch" | "fnb" | "approver" | "receiver" | "accounts" | "dispatcher";
 
 export interface Notification {
   id: string;
@@ -184,7 +184,26 @@ export interface StockRow {
   low: boolean;
 }
 
-export type ReqStatus = "Pending" | "Accepted" | "Ready" | "Collected" | "Rejected";
+export type ReqStatus = "Pending" | "Accepted" | "Prepared" | "Ready" | "Collected" | "Rejected";
+
+// supply.batches — a dated stock lot (FIFO / FEFO)
+export interface Batch {
+  id: string;
+  item_id: string;
+  location: string;
+  mfg_date: string | null;
+  exp_date: string | null;
+  qty_in: number;
+  qty_remaining: number;
+  ref: string | null;
+  note: string | null;
+  created_by: string | null;
+  created_at: string;
+  items?: { sku: string; name: string; company: string | null; packaging: string | null; pack_size: string | null } | null;
+}
+
+// one consumed lot recorded on a dispatch line
+export interface BatchAlloc { mfg: string | null; exp: string | null; qty: number }
 
 export interface ReqLine {
   id: string;
@@ -214,6 +233,8 @@ export interface Requisition {
   reject_reason: string | null;
   created_at: string;
   decided_at: string | null;
+  prepared_at: string | null;
+  prepared_by: string | null;
   ready_at: string | null;
   ready_by: string | null;
   collected_at: string | null;
@@ -227,6 +248,7 @@ export interface DispatchLine {
   dispatch_id: string;
   item_id: string;
   qty: number;
+  batch_alloc: BatchAlloc[] | null;
   items: { sku: string; name: string; packaging: string | null } | null;
 }
 

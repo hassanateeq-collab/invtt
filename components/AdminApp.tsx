@@ -2,22 +2,23 @@
 import { useEffect, useMemo, useState, useCallback, useRef, Fragment } from "react";
 import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
-  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart, BellRing, PackageCheck, Coins, ChevronDown, ChevronRight, Paperclip, ExternalLink,
+  Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart, BellRing, PackageCheck, Coins, ChevronDown, ChevronRight, Paperclip, ExternalLink, CalendarClock,
 } from "lucide-react";
-import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow } from "@/lib/types";
+import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow, Batch, BatchAlloc } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
   fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail, fetchReqUnread,
   itemUpsert, itemDelete, itemsImport, stockAdjust, receiveBatch, fileToBill, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
+  fetchBatches, batchAdd, batchDelete,
 } from "@/lib/api";
-import { money, num, fmtDate, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell, cx, BillViewer, InstallApp, itemLineMeta, ChatButton, ReqChat } from "@/lib/ui";
+import { money, num, fmtDate, fmtYMD, expiryStatus, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell, cx, BillViewer, InstallApp, itemLineMeta, ChatButton, ReqChat } from "@/lib/ui";
 import type { Notification, PurchaseOrder, CostingRow, CostingDetail, BranchSpendRow, BranchSpendDetail } from "@/lib/types";
 import { Shell, type NavGroup } from "@/components/Shell";
 
-type Tab = "dashboard" | "warehouse" | "whdaily" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "benchmark" | "purchase" | "costing" | "users" | "vendors" | "settings";
+type Tab = "dashboard" | "warehouse" | "whdaily" | "fifo" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "benchmark" | "purchase" | "costing" | "users" | "vendors" | "settings";
 const TITLES: Record<Tab, string> = {
-  dashboard: "Dashboard", warehouse: "Warehouse stock", whdaily: "Warehouse daily inventory", receive: "Receive stock", reports: "Reports",
+  dashboard: "Dashboard", warehouse: "Warehouse stock", whdaily: "Warehouse daily inventory", fifo: "FIFO · dated stock & expiry", receive: "Receive stock", reports: "Reports",
   requisitions: "Requisitions", branches: "Branch stock", dispatches: "Dispatches", usage: "Branch usage report",
   benchmark: "Benchmark · monthly needs", purchase: "Purchase order", costing: "Costing · per-item spend", users: "Users", vendors: "Vendors", settings: "Settings · Categories & Packaging",
 };
@@ -40,6 +41,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const [purchase, setPurchase] = useState<PurchaseRow[]>([]);
   const [notifs, setNotifs] = useState<Notification[]>([]);
   const [pos, setPos] = useState<PurchaseOrder[]>([]);
+  const [batches, setBatches] = useState<Batch[]>([]);
   const [unread, setUnread] = useState<Record<string, number>>({});
   const [chat, setChat] = useState<{ id: string; ref: string; canPost: boolean; lockedReason?: string } | null>(null);
   const openChat = (r: Requisition) => setChat({ id: r.id, ref: r.ref, canPost: false, lockedReason: "Read-only — only Preha and the requester can message." });
@@ -47,10 +49,10 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, i, s, r, d, rp, u, o, v, rc, ug, c, bm, po, n, pol, un] = await Promise.all([
-      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchConfig(), fetchBenchmarks(), fetchPurchaseOrder(), fetchNotifications(), fetchPurchaseOrders(), fetchReqUnread().catch(() => ({})),
+    const [l, i, s, r, d, rp, u, o, v, rc, ug, c, bm, po, n, pol, un, bt] = await Promise.all([
+      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchConfig(), fetchBenchmarks(), fetchPurchaseOrder(), fetchNotifications(), fetchPurchaseOrders(), fetchReqUnread().catch(() => ({})), fetchBatches("WH").catch(() => []),
     ]);
-    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug); setCfg(c); setBenchmarks(bm); setPurchase(po); setNotifs(n); setPos(pol); setUnread(un);
+    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug); setCfg(c); setBenchmarks(bm); setPurchase(po); setNotifs(n); setPos(pol); setUnread(un); setBatches(bt);
   }, []);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -61,11 +63,13 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const pending = reqs.filter((r) => r.status === "Pending").length;
   const requested = dispatches.filter((d) => d.status === "Requested").length;
   const toOrder = purchase.length;
+  const expiryAlerts = batches.filter((b) => b.qty_remaining > 0 && b.exp_date && (expiryStatus(b.exp_date).days ?? 99) <= 30).length;
   const groups: NavGroup[] = [
     { group: "Overview", items: [{ key: "dashboard", label: "Dashboard", icon: <LayoutDashboard size={18} /> }] },
     { group: "Warehouse", items: [
       { key: "warehouse", label: "Warehouse stock", icon: <Warehouse size={18} /> },
       { key: "whdaily", label: "Daily inventory", icon: <CalendarDays size={18} /> },
+      { key: "fifo", label: "FIFO / expiry", icon: <CalendarClock size={18} />, count: expiryAlerts, warn: true },
       { key: "receive", label: "Receive", icon: <PackagePlus size={18} /> },
       { key: "reports", label: "Reports", icon: <FileText size={18} /> },
     ] },
@@ -100,6 +104,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "dashboard" && <Dashboard items={items} reqs={reqs} dispatches={dispatches} />}
       {tab === "warehouse" && <WarehouseTab items={items} options={options} onChanged={refresh} flash={flash} />}
       {tab === "whdaily" && <WhDailyTab flash={flash} tz={cfg.timezone || "Asia/Karachi"} />}
+      {tab === "fifo" && <FifoTab batches={batches} items={items} onChanged={refresh} flash={flash} />}
       {tab === "receive" && <ReceiveTab items={items} reports={reports} vendors={vendors} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "reports" && <ReportsTab reports={reports} />}
       {tab === "requisitions" && <RequisitionsTab reqs={reqs} dispatches={dispatches} unread={unread} onChat={openChat} onChanged={refresh} flash={flash} />}
@@ -118,8 +123,12 @@ export function AdminApp({ profile }: { profile: Profile }) {
   );
 }
 
-const statusTone = (s: string) => s === "Pending" ? "amber" : s === "Accepted" ? "amber" : s === "Ready" ? "indigo" : s === "Collected" ? "green" : "red";
+const statusTone = (s: string) => s === "Pending" ? "amber" : s === "Accepted" ? "amber" : s === "Prepared" ? "indigo" : s === "Ready" ? "indigo" : s === "Collected" ? "green" : "red";
 const dispTone = (s: string) => s === "Requested" ? "amber" : s === "In transit" ? "indigo" : "green";
+function batchText(alloc: BatchAlloc[] | null | undefined): string {
+  if (!alloc || alloc.length === 0) return "";
+  return alloc.map((a) => `${a.exp ? "EXP " + fmtYMD(a.exp) : a.mfg ? "MFG " + fmtYMD(a.mfg) : "undated"} ×${num(a.qty)}`).join(", ");
+}
 
 function Dashboard({ items, reqs, dispatches }: { items: ItemWH[]; reqs: Requisition[]; dispatches: Dispatch[] }) {
   const whValue = items.reduce((s, i) => s + i.wh_value, 0);
@@ -585,7 +594,18 @@ function RequisitionsTab({ reqs, dispatches, unread, onChat, onChanged, flash }:
               {r.status === "Rejected" && r.reject_reason && <div className="sub" style={{ marginTop: 8 }}>Reason: {r.reject_reason}</div>}
               <ReqTimeline r={{ ...r, received_by: d?.received_by ?? null, remarks: d?.remarks ?? null, dn: d?.dn ?? null }} />
               {r.status === "Pending" && <div className="sub" style={{ marginTop: 10 }}>⏳ Awaiting approval from Preha (Approver).</div>}
-              {r.status === "Accepted" && <button className="btn" style={{ marginTop: 12 }} disabled={busy} onClick={() => markReady(r.id)}><PackageCheck size={15} /> Mark ready for collection</button>}
+              {r.status === "Accepted" && (
+                <div style={{ marginTop: 10 }}>
+                  <div className="sub">🧰 Approved — waiting for the dispatcher (Rizwan) to align the stock.</div>
+                  <button className="btn sec" style={{ marginTop: 10 }} disabled={busy} onClick={() => markReady(r.id)}><PackageCheck size={15} /> Mark ready anyway (skip dispatcher)</button>
+                </div>
+              )}
+              {r.status === "Prepared" && (
+                <div style={{ marginTop: 10 }}>
+                  <div className="sub">✅ Stock aligned{r.prepared_by ? ` by ${r.prepared_by}` : ""} — confirm to release it for collection.</div>
+                  <button className="btn" style={{ marginTop: 10 }} disabled={busy} onClick={() => markReady(r.id)}><PackageCheck size={15} /> Confirm done — ready for collection</button>
+                </div>
+              )}
               {r.status === "Ready" && <div className="sub" style={{ marginTop: 10 }}>📦 Ready — waiting for {r.branch} to collect.</div>}
             </div>
           </div>
@@ -678,7 +698,7 @@ function DispatchesTab({ dispatches, reqs, onChanged, flash }: { dispatches: Dis
             </div>
           </div>
           <div style={{ padding: "12px 18px" }}>
-            {d.dispatch_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}</span><b>{num(l.qty)}</b></div>)}
+            {d.dispatch_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}{batchText(l.batch_alloc) && <div className="sub">🏷 {batchText(l.batch_alloc)}</div>}</span><b>{num(l.qty)}</b></div>)}
             {d.status === "Requested" && <button className="btn" style={{ marginTop: 12 }} disabled={busy} onClick={() => send(d.id)}><Truck size={15} /> Dispatch (stock leaves WH)</button>}
           </div>
         </div>
@@ -717,7 +737,7 @@ export function DNDocument({ d, req, onBack }: { d: Dispatch; req: Requisition |
         <table>
           <thead><tr><th>#</th><th>Item</th><th>Packaging</th><th className="num">Qty</th></tr></thead>
           <tbody>{d.dispatch_lines.map((l, i) => (
-            <tr key={l.id}><td className="sub">{i + 1}</td><td className="strong">{l.items?.name}<div className="sub">{l.items?.sku}</div></td>
+            <tr key={l.id}><td className="sub">{i + 1}</td><td className="strong">{l.items?.name}<div className="sub">{l.items?.sku}{batchText(l.batch_alloc) ? ` · 🏷 ${batchText(l.batch_alloc)}` : ""}</div></td>
               <td className="sub">{l.items?.packaging ?? "—"}</td><td className="num strong">{num(l.qty)}</td></tr>
           ))}</tbody>
         </table>
@@ -854,6 +874,188 @@ function WhDailyTab({ flash, tz }: { flash: (m: string) => void; tz: string }) {
         </div>
       </div>
     </div>
+  );
+}
+
+// ---- FIFO · dated stock & expiry -------------------------------------------
+type ItemGroup = { item_id: string; name: string; sku: string; company: string | null; packaging: string | null; lots: Batch[] };
+function FifoTab({ batches, items, onChanged, flash }: { batches: Batch[]; items: ItemWH[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+  const [q, setQ] = useState("");
+  const [add, setAdd] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const whQty = useMemo(() => { const m = new Map(items.map((i) => [i.id, i.wh_qty])); return (id: string) => m.get(id) ?? 0; }, [items]);
+
+  const groups = useMemo(() => {
+    const m = new Map<string, ItemGroup>();
+    batches.forEach((b) => {
+      const g = m.get(b.item_id) ?? { item_id: b.item_id, name: b.items?.name ?? "?", sku: b.items?.sku ?? "", company: b.items?.company ?? null, packaging: b.items?.packaging ?? null, lots: [] };
+      g.lots.push(b); m.set(b.item_id, g);
+    });
+    const s = q.trim().toLowerCase();
+    let list = [...m.values()];
+    if (s) list = list.filter((g) => (g.name + " " + g.sku + " " + (g.company ?? "")).toLowerCase().includes(s));
+    return list.sort((a, b) => a.name.localeCompare(b.name));
+  }, [batches, q]);
+
+  // flat live lots for the alert strip
+  const liveLots = batches.filter((b) => b.qty_remaining > 0 && b.exp_date);
+  const expired = liveLots.filter((b) => (expiryStatus(b.exp_date).days ?? 99) < 0);
+  const soon = liveLots.filter((b) => { const d = expiryStatus(b.exp_date).days ?? 99; return d >= 0 && d <= 30; });
+  const datedOf = (g: ItemGroup) => g.lots.reduce((s, b) => s + Number(b.qty_remaining), 0);
+
+  async function removeLot(b: Batch) {
+    if (!confirm(`Stop tracking this lot (MFG ${b.mfg_date ?? "—"} · EXP ${b.exp_date ?? "—"})?\n\nThe ${num(b.qty_remaining)} unit(s) stay in the warehouse but become "undated". This does not reduce stock.`)) return;
+    try { await batchDelete(b.id); flash("Lot removed from FIFO tracking"); await onChanged(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); }
+  }
+
+  return (
+    <>
+      <div className="hint">Log each lot&apos;s <b>MFG / EXP</b> dates. Adding a lot here books that quantity into the warehouse as dated stock. On dispatch the <b>nearest-expiry</b> lot always goes out first (FEFO). Goods received on the Receive tab are dated automatically.</div>
+
+      <div className="kpis" style={{ gridTemplateColumns: "repeat(3,1fr)", marginBottom: 14 }}>
+        <div className="kpi"><div className="lab">Dated lots in stock</div><div className="val">{liveLots.length + batches.filter((b) => b.qty_remaining > 0 && !b.exp_date).length}</div></div>
+        <div className="kpi"><div className="lab">Expiring ≤ 30 days</div><div className="val" style={{ color: soon.length ? "var(--amber)" : undefined }}>{soon.length}</div></div>
+        <div className="kpi"><div className="lab">Expired</div><div className="val" style={{ color: expired.length ? "var(--red)" : undefined }}>{expired.length}</div></div>
+      </div>
+
+      {(expired.length > 0 || soon.length > 0) && (
+        <div className="panel" style={{ marginBottom: 14 }}>
+          <div className="ph"><h3>Expiring & expired lots</h3><span className="sub2">{expired.length + soon.length}</span></div>
+          <div className="tablewrap">
+            <table>
+              <thead><tr><th>Item</th><th>MFG</th><th>EXP</th><th className="num">Remaining</th><th>Status</th></tr></thead>
+              <tbody>{[...expired, ...soon].sort((a, b) => (a.exp_date ?? "").localeCompare(b.exp_date ?? "")).map((b) => {
+                const st = expiryStatus(b.exp_date);
+                return (
+                  <tr key={b.id}>
+                    <td className="strong">{b.items?.name}<div className="sub">{[b.items?.sku, b.items?.company].filter(Boolean).join(" · ")}</div></td>
+                    <td className="sub">{fmtYMD(b.mfg_date)}</td>
+                    <td className="sub">{fmtYMD(b.exp_date)}</td>
+                    <td className="num strong">{num(b.qty_remaining)}</td>
+                    <td><Badge tone={st.tone}>{st.label}</Badge></td>
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <div className="toolbar">
+        <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items…" /></div>
+        <div className="spacer" />
+        <button className="btn" onClick={() => setAdd(true)}><Plus size={15} /> Add dated stock</button>
+      </div>
+
+      <div className="panel">
+        <div className="ph"><h3>Dated stock by item</h3><span className="sub2">{groups.length} item(s)</span></div>
+        <div className="tablewrap" style={{ maxHeight: "60vh" }}>
+          {groups.length === 0 ? <div className="empty">No dated lots yet. Use “Add dated stock”, or receive goods with MFG/EXP dates on the Receive tab.</div> : (
+            <table>
+              <thead><tr><th style={{ width: 30 }}></th><th>Item</th><th className="num">In WH</th><th className="num">Dated</th><th className="num">Undated</th><th>Earliest expiry</th></tr></thead>
+              <tbody>{groups.map((g) => {
+                const dated = datedOf(g);
+                const undated = Math.max(0, whQty(g.item_id) - dated);
+                const liveSorted = g.lots.filter((b) => b.qty_remaining > 0)
+                  .sort((a, b) => (a.exp_date ?? "9999").localeCompare(b.exp_date ?? "9999") || (a.mfg_date ?? "9999").localeCompare(b.mfg_date ?? "9999"));
+                const next = liveSorted[0];
+                const st = next ? expiryStatus(next.exp_date) : null;
+                return (
+                  <Fragment key={g.item_id}>
+                    <tr onClick={() => setOpen(open === g.item_id ? null : g.item_id)} style={{ cursor: "pointer", background: open === g.item_id ? "var(--line2)" : undefined }}>
+                      <td>{open === g.item_id ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</td>
+                      <td className="strong">{g.name}<div className="sub">{[g.sku, g.company].filter(Boolean).join(" · ")}</div></td>
+                      <td className="num">{num(whQty(g.item_id))}</td>
+                      <td className="num strong">{num(dated)}</td>
+                      <td className="num sub">{undated > 0 ? num(undated) : "—"}</td>
+                      <td>{st ? <Badge tone={st.tone}>{fmtYMD(next.exp_date)} · {st.label}</Badge> : <span className="sub">—</span>}</td>
+                    </tr>
+                    {open === g.item_id && (
+                      <tr>
+                        <td colSpan={6} style={{ padding: 0, background: "var(--bg)" }}>
+                          <table style={{ margin: 0 }}>
+                            <thead><tr><th>MFG</th><th>EXP</th><th className="num">Received</th><th className="num">Remaining</th><th>Status</th><th>Ref</th><th></th></tr></thead>
+                            <tbody>{liveSorted.length === 0 ? <tr><td colSpan={7}><div className="empty">All lots used up.</div></td></tr> : liveSorted.map((b) => {
+                              const bs = expiryStatus(b.exp_date);
+                              return (
+                                <tr key={b.id}>
+                                  <td className="sub">{fmtYMD(b.mfg_date)}</td>
+                                  <td className="sub">{fmtYMD(b.exp_date)}</td>
+                                  <td className="num sub">{num(b.qty_in)}</td>
+                                  <td className="num strong">{num(b.qty_remaining)}</td>
+                                  <td><Badge tone={bs.tone}>{bs.label}</Badge></td>
+                                  <td className="sub mono">{b.ref ?? "—"}</td>
+                                  <td className="act"><button className="btn sm danger" title="Stop tracking this lot" onClick={(e) => { e.stopPropagation(); removeLot(b); }}><Trash2 size={13} /></button></td>
+                                </tr>
+                              );
+                            })}</tbody>
+                          </table>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}</tbody>
+            </table>
+          )}
+        </div>
+      </div>
+
+      {add && <AddBatchModal items={items} onClose={() => setAdd(false)} onSaved={async (m) => { setAdd(false); flash(m); await onChanged(); }} />}
+    </>
+  );
+}
+
+function AddBatchModal({ items, onClose, onSaved }: { items: ItemWH[]; onClose: () => void; onSaved: (m: string) => void }) {
+  const [sel, setSel] = useState<ItemWH | null>(null);
+  const [q, setQ] = useState("");
+  const [qty, setQty] = useState("");
+  const [mfg, setMfg] = useState("");
+  const [exp, setExp] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const matches = useMemo(() => {
+    const s = q.trim().toLowerCase(); if (!s) return [];
+    return items.filter((i) => !i.is_dtb && (i.name + " " + i.sku + " " + (i.company ?? "")).toLowerCase().includes(s)).slice(0, 8);
+  }, [items, q]);
+  const valid = !!sel && Number(qty) > 0;
+  async function save() {
+    if (!valid) return;
+    setBusy(true);
+    try { await batchAdd({ item_id: sel!.id, mfg: mfg || null, exp: exp || null, qty: Number(qty), note: note.trim() || null }); onSaved(`Added ${num(Number(qty))} ${sel!.name} to warehouse (dated)`); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
+  }
+  return (
+    <Modal title="Add dated stock (batch)" onClose={onClose}
+      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy || !valid} onClick={save}><Check size={15} /> Add lot</button></>}>
+      <div className="sub" style={{ marginBottom: 12 }}>This adds the quantity into the Main Warehouse as a dated lot. On dispatch, the nearest-expiry lot ships first.</div>
+      {!sel ? (
+        <div className="field">
+          <label>Item</label>
+          <div className="search" style={{ width: "100%" }}><Search size={14} /><input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find item by name / SKU / company…" /></div>
+          {matches.length > 0 && (
+            <div style={{ border: "1px solid var(--line)", borderRadius: 8, marginTop: 6, overflow: "hidden" }}>
+              {matches.map((i) => <button key={i.id} className="bellitem" onClick={() => { setSel(i); setQty(""); }}><div className="t">{i.name}<span>{i.sku}{i.company ? ` · ${i.company}` : ""} · {num(i.wh_qty)} in WH</span></div></button>)}
+            </div>
+          )}
+          {q.trim() && matches.length === 0 && <div className="sub" style={{ marginTop: 6 }}>No match.</div>}
+        </div>
+      ) : (
+        <>
+          <div className="dnrow" style={{ padding: "8px 0", marginBottom: 6 }}>
+            <span className="strong">{sel.name}<div className="sub">{[sel.sku, sel.company].filter(Boolean).join(" · ")} · {num(sel.wh_qty)} in WH</div></span>
+            <button className="btn sm sec" onClick={() => setSel(null)}><X size={13} /> Change</button>
+          </div>
+          <div className="field"><label>Quantity coming in</label><input autoFocus type="number" min="0" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="e.g. 20" /></div>
+          <div className="row2">
+            <div className="field"><label>MFG date</label><input type="date" value={mfg} onChange={(e) => setMfg(e.target.value)} /></div>
+            <div className="field"><label>EXP date</label><input type="date" value={exp} onChange={(e) => setExp(e.target.value)} /></div>
+          </div>
+          <div className="field"><label>Note (optional)</label><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. batch #, supplier lot" /></div>
+        </>
+      )}
+    </Modal>
   );
 }
 
@@ -1438,6 +1640,7 @@ function UsersTab({ users, locations, onChanged, flash }: { users: UserRow[]; lo
                   u.role === "approver" ? <Badge tone="indigo">Approver</Badge> :
                   u.role === "accounts" ? <Badge tone="indigo">Accounts</Badge> :
                   u.role === "fnb" ? <Badge tone="amber">FnB · all branches</Badge> :
+                  u.role === "dispatcher" ? <Badge tone="indigo">Dispatcher · Warehouse</Badge> :
                   u.role === "receiver" ? <Badge tone="green">Receiver · {u.branch ?? "—"}</Badge> :
                   <Badge tone="gray">Branch · {u.branch ?? "—"}</Badge>
                 }</td>
@@ -1485,6 +1688,7 @@ function UserModal({ user, branches, onClose, onSaved }: { user?: UserRow; branc
           <option value="branch">Branch manager</option>
           <option value="fnb">FnB manager (all branches)</option>
           <option value="receiver">Receiver (branch collector)</option>
+          <option value="dispatcher">Dispatcher (warehouse)</option>
           <option value="approver">Admin (Approver)</option>
           <option value="accounts">Accounts</option>
           <option value="admin">Admin</option>

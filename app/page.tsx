@@ -9,6 +9,7 @@ import { BranchApp } from "@/components/BranchApp";
 import { FnBApp } from "@/components/FnBApp";
 import { ApproverApp } from "@/components/ApproverApp";
 import { ReceiverApp } from "@/components/ReceiverApp";
+import { DispatcherApp } from "@/components/DispatcherApp";
 import { AccountsApp } from "@/components/AccountsApp";
 
 export default function Page() {
@@ -63,6 +64,7 @@ export default function Page() {
   if (profile.role === "fnb") return <FnBApp profile={profile} />;
   if (profile.role === "approver") return <ApproverApp profile={profile} />;
   if (profile.role === "receiver") return <ReceiverApp profile={profile} />;
+  if (profile.role === "dispatcher") return <DispatcherApp profile={profile} />;
   if (profile.role === "accounts") return <AccountsApp profile={profile} />;
   return <BranchApp profile={profile} />;
 }
