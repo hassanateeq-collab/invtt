@@ -80,7 +80,7 @@ function OrderTab({ branches, items, cfg, inv, reqs, onChanged, flash }: {
     : !orderWindow ? `Ordering opens ${fmt12(cfg.req_open, "11:00")}–${fmt12(cfg.req_close, "12:00")} (${tz}).` : "";
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return (s ? items.filter((i) => (i.name + " " + (i.category ?? "")).toLowerCase().includes(s)) : items).slice(0, 120);
+    return (s ? items.filter((i) => (i.name + " " + (i.category ?? "") + " " + (i.company ?? "") + " " + (i.vendor ?? "")).toLowerCase().includes(s)) : items).slice(0, 120);
   }, [items, q]);
   const picked = Object.values(qtys).filter((v) => Number(v) > 0).length;
   async function send() {
@@ -112,10 +112,11 @@ function OrderTab({ branches, items, cfg, inv, reqs, onChanged, flash }: {
         <div className="tablewrap" style={{ maxHeight: "68vh" }}>
           {rows.length === 0 ? <div className="empty">No items.</div> : (
             <table>
-              <thead><tr><th>Item</th><th>Category</th><th>Packaging</th><th className="num">Order qty</th></tr></thead>
+              <thead><tr><th>Item</th><th>Company</th><th>Category</th><th>Packaging</th><th className="num">Order qty</th></tr></thead>
               <tbody>{rows.map((i) => (
                 <tr key={i.id}>
                   <td className="strong">{i.name}<div className="sub">{i.sku}</div></td>
+                  <td className="sub">{[i.company, i.vendor].filter(Boolean).join(" · ") || "—"}</td>
                   <td className="sub">{i.category ?? "—"}</td>
                   <td className="sub">{i.packaging ?? "—"} {i.pack_size ?? ""}</td>
                   <td className="num"><input className="qtyinput" type="number" min="0" value={qtys[i.id] ?? ""} onChange={(e) => setQtys((s) => ({ ...s, [i.id]: e.target.value }))} placeholder="0" /></td>
