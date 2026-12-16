@@ -154,6 +154,7 @@ export interface Item {
   unit_price: number;
   branch_reorder: number;
   wh_buffer: number;
+  is_dtb: boolean;
   created_at: string;
 }
 

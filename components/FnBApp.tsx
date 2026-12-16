@@ -83,7 +83,7 @@ function OrderTab({ branches, items, cfg, inv, reqs, onChanged, flash }: {
   const picked = Object.values(qtys).filter((v) => Number(v) > 0).length;
   async function send() {
     const lines = Object.entries(qtys).map(([item_id, v]) => ({ item_id, qty: Number(v) || 0 })).filter((l) => l.qty > 0);
-    if (!lines.length || !branch || !canOrder || !noteOk) return;
+    if (!branch || !canOrder || !noteOk) return;
     setBusy(true);
     try {
       const ref = await requisitionCreate(lines, note.trim(), branch);
@@ -104,7 +104,7 @@ function OrderTab({ branches, items, cfg, inv, reqs, onChanged, flash }: {
         </div>
         <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find items…" /></div>
         <div className="spacer" />
-        <button className="btn" disabled={busy || !picked || !canOrder || !noteOk} title={canOrder ? (noteOk ? "" : "Niche wala box bharna zaroori hai") : reason} onClick={send}><Send size={15} /> Send requisition{picked ? ` (${picked})` : ""}</button>
+        <button className="btn" disabled={busy || !canOrder || !noteOk} title={canOrder ? (noteOk ? "" : "Niche wala box bharna zaroori hai") : reason} onClick={send}><Send size={15} /> Send requisition{picked ? ` (${picked})` : ""}</button>
       </div>
       <div className="panel">
         <div className="tablewrap" style={{ maxHeight: "68vh" }}>

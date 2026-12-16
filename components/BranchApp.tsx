@@ -207,17 +207,16 @@ function MyStock({ stock, items, dispatches, reqs, canOrder, orderReason, onChan
 function RequestBuilder({ items, onClose, onSaved }: { items: Item[]; onClose: () => void; onSaved: (m: string) => void }) {
   const [q, setQ] = useState(""); const [qtys, setQtys] = useState<Record<string, string>>({}); const [note, setNote] = useState(""); const [busy, setBusy] = useState(false);
   const rows = useMemo(() => { const s = q.trim().toLowerCase(); return (s ? items.filter((i) => i.name.toLowerCase().includes(s)) : items).slice(0, 80); }, [items, q]);
-  const picked = Object.values(qtys).filter((v) => Number(v) > 0).length;
   const noteOk = note.trim().length > 0;
   async function save() {
     const lines = Object.entries(qtys).map(([item_id, v]) => ({ item_id, qty: Number(v) || 0 })).filter((l) => l.qty > 0);
-    if (!lines.length || !noteOk) return; setBusy(true);
+    if (!noteOk) return; setBusy(true);
     try { const ref = await requisitionCreate(lines, note.trim()); onSaved(`Requisition sent — ${ref}`); } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
   }
   return (
     <Modal title="Raise a requisition" onClose={onClose} wide
-      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy || picked === 0 || !noteOk} onClick={save}>Send requisition</button></>}>
-      <div className="sub">Type a quantity next to each item you need from the warehouse.</div>
+      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy || !noteOk} onClick={save}>Send requisition</button></>}>
+      <div className="sub">Type a quantity next to any item you need (optional), and fill the note box below.</div>
       <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find items…" /></div>
       <div style={{ maxHeight: 320, overflow: "auto", border: "1px solid var(--line)", borderRadius: 8 }}>
         {rows.map((i) => (

@@ -215,9 +215,9 @@ function WarehouseTab({ items, options, onChanged, flash }: { items: ItemWH[]; o
                     <td className="sub">{i.category ?? "—"}</td>
                     <td className="sub">{i.packaging ?? "—"} {i.pack_size ?? ""}</td>
                     <td className="num">{money(i.unit_price)}</td>
-                    <td className="num"><span className={"stockcell" + (i.low ? " low" : i.wh_qty === 0 ? " zero" : "")}>{num(i.wh_qty)}</span></td>
-                    <td className="num">{money(i.wh_value)}</td>
-                    <td>{i.low ? <Badge tone="red">Low</Badge> : <Badge tone="green">OK</Badge>}</td>
+                    <td className="num">{i.is_dtb ? <span className="sub">—</span> : <span className={"stockcell" + (i.low ? " low" : i.wh_qty === 0 ? " zero" : "")}>{num(i.wh_qty)}</span>}</td>
+                    <td className="num">{i.is_dtb ? <span className="sub">—</span> : money(i.wh_value)}</td>
+                    <td>{i.is_dtb ? <Badge tone="indigo">DTB</Badge> : i.low ? <Badge tone="red">Low</Badge> : <Badge tone="green">OK</Badge>}</td>
                     <td className="act">
                       <button className="btn sm sec" title="Adjust quantity" onClick={() => setAdjust(i)}><SlidersHorizontal size={13} /></button>{" "}
                       <button className="btn sm sec" title="Edit item" onClick={() => setEdit(i)}><Pencil size={13} /></button>{" "}
@@ -349,6 +349,7 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
     packaging: item?.packaging ?? "", pack_size: item?.pack_size ?? "", unit_price: String(item?.unit_price ?? ""),
     wh_qty: String(item?.wh_qty ?? ""),
   });
+  const [isDtb, setIsDtb] = useState(item?.is_dtb ?? false);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
   async function save() {
@@ -356,7 +357,7 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
     try {
       await itemUpsert({ id: item?.id, name: f.name.trim(), company: f.company.trim() || null, vendor: f.vendor.trim() || null, category: f.category.trim() || null,
         packaging: f.packaging.trim() || null, pack_size: f.pack_size.trim() || null, unit_price: Number(f.unit_price) || 0,
-        wh_qty: f.wh_qty === "" ? null : Number(f.wh_qty) || 0 });
+        is_dtb: isDtb, wh_qty: f.wh_qty === "" ? null : Number(f.wh_qty) || 0 });
       onSaved(item ? "Item updated" : "Item added");
     } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
   }
@@ -381,8 +382,13 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
       <div className="field"><label>Weight / pack size</label><input placeholder="1 KG" value={f.pack_size} onChange={(e) => set("pack_size", e.target.value)} /></div>
       <div className="row2">
         <div className="field"><label>Unit price</label><input type="number" value={f.unit_price} onChange={(e) => set("unit_price", e.target.value)} /></div>
-        <div className="field"><label>Warehouse stock</label><input type="number" value={f.wh_qty} onChange={(e) => set("wh_qty", e.target.value)} placeholder="0" /></div>
+        <div className="field"><label>Warehouse stock</label><input type="number" value={f.wh_qty} onChange={(e) => set("wh_qty", e.target.value)} placeholder="0" disabled={isDtb} /></div>
       </div>
+      <label style={{ display: "flex", alignItems: "flex-start", gap: 9, cursor: "pointer", marginTop: 4 }}>
+        <input type="checkbox" checked={isDtb} onChange={(e) => setIsDtb(e.target.checked)} style={{ marginTop: 3 }} />
+        <span><span className="strong" style={{ fontSize: 13 }}>Direct-to-branch (DTB)</span>
+          <div className="sub" style={{ fontSize: 12 }}>Bought and delivered straight to a branch — not stocked in the warehouse. Receive it via &quot;Receive for: branch&quot;. It won&apos;t show a warehouse out-of-stock warning.</div></span>
+      </label>
     </Modal>
   );
 }
