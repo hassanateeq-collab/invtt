@@ -155,6 +155,14 @@ export const batchAdd = (p: { item_id: string; mfg: string | null; exp: string |
   rpc<string>("batch_add", { p_item: p.item_id, p_mfg: p.mfg, p_exp: p.exp, p_qty: p.qty, p_location: p.location ?? "WH", p_unit_price: p.unit_price ?? null, p_note: p.note ?? null });
 export const batchDelete = (id: string) => rpc<void>("batch_delete", { p_id: id });
 
+// ---- Housekeeping (Kamran) · add items with photo --------------------------
+export const housekeepingItemAdd = (p: Record<string, unknown>) => rpc<string>("housekeeping_item_add", { p });
+export async function fetchItemImage(id: string): Promise<{ image_b64: string | null; image_mime: string | null } | null> {
+  const { data, error } = await supabase.from("items").select("image_b64,image_mime").eq("id", id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data as { image_b64: string | null; image_mime: string | null } | null;
+}
+
 // ---- FnB · direct-to-branch (DTB) items, receiving, costing ----------------
 export const dtbItemAdd = (p: Record<string, unknown>) => rpc<string>("dtb_item_add", { p });
 export const dtbReceive = (vendor: string | null, billB64: string | null, billMime: string | null, fileName: string | null, branch: string, lines: ReceiveLine[]) =>

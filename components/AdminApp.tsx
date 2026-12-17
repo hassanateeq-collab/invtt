@@ -10,7 +10,7 @@ import {
   fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail, fetchReqUnread,
   itemUpsert, itemDelete, itemsImport, stockAdjust, receiveBatch, fileToBill, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
-  fetchBatches, batchAdd, batchDelete,
+  fetchBatches, batchAdd, batchDelete, fetchItemImage,
 } from "@/lib/api";
 import { money, num, fmtDate, fmtYMD, expiryStatus, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell, cx, BillViewer, InstallApp, itemLineMeta, ChatButton, ReqChat } from "@/lib/ui";
 import type { Notification, PurchaseOrder, CostingRow, CostingDetail, BranchSpendRow, BranchSpendDetail } from "@/lib/types";
@@ -175,6 +175,28 @@ function Dashboard({ items, reqs, dispatches }: { items: ItemWH[]; reqs: Requisi
 }
 
 // ---- Warehouse -------------------------------------------------------------
+function ItemPhoto({ id }: { id: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [big, setBig] = useState(false);
+  useEffect(() => {
+    let on = true;
+    fetchItemImage(id).then((d) => { if (on && d?.image_b64) setSrc(`data:${d.image_mime || "image/jpeg"};base64,${d.image_b64}`); }).catch(() => {});
+    return () => { on = false; };
+  }, [id]);
+  if (!src) return <span className="sub">—</span>;
+  return (
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt="" onClick={() => setBig(true)} style={{ width: 36, height: 36, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)", cursor: "zoom-in", display: "block" }} />
+      {big && (
+        <div onClick={() => setBig(false)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.72)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 200, cursor: "zoom-out", padding: 20 }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src} alt="" style={{ maxWidth: "92vw", maxHeight: "88vh", borderRadius: 10 }} />
+        </div>
+      )}
+    </>
+  );
+}
 function WarehouseTab({ items, options, onChanged, flash }: { items: ItemWH[]; options: Option[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState<ItemWH | null>(null);
@@ -212,13 +234,14 @@ function WarehouseTab({ items, options, onChanged, flash }: { items: ItemWH[]; o
         <div className="tablewrap">
           <table>
             <thead><tr>
-              <th>SKU</th><th>Item</th><th>Category</th><th>Packaging</th><th className="num">Unit price</th>
+              <th>Photo</th><th>SKU</th><th>Item</th><th>Category</th><th>Packaging</th><th className="num">Unit price</th>
               <th className="num">In WH</th><th className="num">Value</th><th>Status</th><th className="num">Actions</th>
             </tr></thead>
             <tbody>
-              {rows.length === 0 ? <tr><td colSpan={9}><div className="empty">No items.</div></td></tr> :
+              {rows.length === 0 ? <tr><td colSpan={10}><div className="empty">No items.</div></td></tr> :
                 rows.map((i) => (
                   <tr key={i.id}>
+                    <td>{i.has_image ? <ItemPhoto id={i.id} /> : <span className="sub">—</span>}</td>
                     <td className="mono sub">{i.sku}</td>
                     <td className="strong">{i.name}{i.company ? <div className="sub">{i.company}</div> : null}</td>
                     <td className="sub">{i.category ?? "—"}</td>
@@ -359,6 +382,7 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
     wh_qty: String(item?.wh_qty ?? ""),
   });
   const [isDtb, setIsDtb] = useState(item?.is_dtb ?? false);
+  const [isHk, setIsHk] = useState(item?.is_housekeeping ?? false);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
   async function save() {
@@ -366,7 +390,7 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
     try {
       await itemUpsert({ id: item?.id, name: f.name.trim(), company: f.company.trim() || null, vendor: f.vendor.trim() || null, category: f.category.trim() || null,
         packaging: f.packaging.trim() || null, pack_size: f.pack_size.trim() || null, unit_price: Number(f.unit_price) || 0,
-        is_dtb: isDtb, wh_qty: f.wh_qty === "" ? null : Number(f.wh_qty) || 0 });
+        is_dtb: isDtb, is_housekeeping: isHk, wh_qty: f.wh_qty === "" ? null : Number(f.wh_qty) || 0 });
       onSaved(item ? "Item updated" : "Item added");
     } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
   }
@@ -397,6 +421,11 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
         <input type="checkbox" checked={isDtb} onChange={(e) => setIsDtb(e.target.checked)} style={{ marginTop: 3 }} />
         <span><span className="strong" style={{ fontSize: 13 }}>Direct-to-branch (DTB)</span>
           <div className="sub" style={{ fontSize: 12 }}>Bought and delivered straight to a branch — not stocked in the warehouse. Receive it via &quot;Receive for: branch&quot;. It won&apos;t show a warehouse out-of-stock warning.</div></span>
+      </label>
+      <label style={{ display: "flex", alignItems: "flex-start", gap: 9, cursor: "pointer", marginTop: 8 }}>
+        <input type="checkbox" checked={isHk} onChange={(e) => setIsHk(e.target.checked)} style={{ marginTop: 3 }} />
+        <span><span className="strong" style={{ fontSize: 13 }}>Housekeeping / cleaning item</span>
+          <div className="sub" style={{ fontSize: 12 }}>The housekeeping manager (Kamran) can request this item.</div></span>
       </label>
     </Modal>
   );
@@ -1640,6 +1669,7 @@ function UsersTab({ users, locations, onChanged, flash }: { users: UserRow[]; lo
                   u.role === "approver" ? <Badge tone="indigo">Approver</Badge> :
                   u.role === "accounts" ? <Badge tone="indigo">Accounts</Badge> :
                   u.role === "fnb" ? <Badge tone="amber">FnB · all branches</Badge> :
+                  u.role === "housekeeping" ? <Badge tone="amber">Housekeeping · all branches</Badge> :
                   u.role === "dispatcher" ? <Badge tone="indigo">Dispatcher · Warehouse</Badge> :
                   u.role === "receiver" ? <Badge tone="green">Receiver · {u.branch ?? "—"}</Badge> :
                   <Badge tone="gray">Branch · {u.branch ?? "—"}</Badge>
@@ -1687,6 +1717,7 @@ function UserModal({ user, branches, onClose, onSaved }: { user?: UserRow; branc
         <div className="field"><label>Role</label><select value={f.role} onChange={(e) => set("role", e.target.value)}>
           <option value="branch">Branch manager</option>
           <option value="fnb">FnB manager (all branches)</option>
+          <option value="housekeeping">Housekeeping manager (all branches)</option>
           <option value="receiver">Receiver (branch collector)</option>
           <option value="dispatcher">Dispatcher (warehouse)</option>
           <option value="approver">Admin (Approver)</option>

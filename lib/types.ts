@@ -1,4 +1,4 @@
-export type Role = "admin" | "branch" | "fnb" | "approver" | "receiver" | "accounts" | "dispatcher";
+export type Role = "admin" | "branch" | "fnb" | "approver" | "receiver" | "accounts" | "dispatcher" | "housekeeping";
 
 export interface Notification {
   id: string;
@@ -155,6 +155,7 @@ export interface Item {
   branch_reorder: number;
   wh_buffer: number;
   is_dtb: boolean;
+  is_housekeeping: boolean;
   created_at: string;
 }
 
@@ -163,6 +164,7 @@ export interface ItemWH extends Item {
   wh_qty: number;
   wh_value: number;
   low: boolean;
+  has_image: boolean;
 }
 
 // supply.v_stock — on-hand per item+location with value + low flag
