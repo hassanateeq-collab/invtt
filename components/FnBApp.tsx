@@ -72,10 +72,15 @@ function OrderTab({ branches, items, cfg, inv, reqs, onChanged, flash }: {
   const orderWindow = windowOpen(cfg, "req");
   const onePerDay = cfg.one_req_per_day === "true";
   const reqLimit = Math.max(1, Number(cfg.req_per_day_limit) || 1);
-  const todaysReqCount = reqs.filter((r) => r.branch === branch && r.status !== "Rejected" && new Date(r.created_at).toLocaleDateString("en-CA", { timeZone: tz }) === today).length;
+  // The "requisition day" resets at this local hour (default 1 AM), not midnight.
+  const resetHour = Math.min(23, Math.max(0, Number(cfg.req_reset_hour ?? "1") || 0));
+  const resetLabel = `${resetHour % 12 === 0 ? 12 : resetHour % 12}:00 ${resetHour < 12 ? "AM" : "PM"}`;
+  const reqDayOf = (d: Date) => new Date(d.getTime() - resetHour * 3600000).toLocaleDateString("en-CA", { timeZone: tz });
+  const windowDay = reqDayOf(new Date());
+  const todaysReqCount = reqs.filter((r) => r.branch === branch && r.status !== "Rejected" && reqDayOf(new Date(r.created_at)) === windowDay).length;
   const reachedLimit = onePerDay && todaysReqCount >= reqLimit;
   const canOrder = (!needInv || submitted) && orderWindow && !reachedLimit;
-  const reason = reachedLimit ? `${branch} has reached today's requisition limit (${reqLimit}) — please wait 24 hours before ordering again.`
+  const reason = reachedLimit ? `${branch} has reached today's order limit (${reqLimit}). The next order can be placed after ${resetLabel} (${tz}) — the daily count resets at ${resetLabel}.`
     : (needInv && !submitted) ? `${branch} hasn't submitted today's inventory yet — ordering is blocked until they do.`
     : !orderWindow ? `Ordering opens ${fmt12(cfg.req_open, "11:00")}–${fmt12(cfg.req_close, "12:00")} (${tz}).` : "";
   const rows = useMemo(() => {

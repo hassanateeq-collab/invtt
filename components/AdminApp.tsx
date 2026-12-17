@@ -1774,6 +1774,7 @@ function SchedulingPanel({ cfg, onChanged, flash }: { cfg: Record<string, string
     dispatch_open: cfg.dispatch_open ?? "13:00", dispatch_close: cfg.dispatch_close ?? "16:00",
     enforce_windows: cfg.enforce_windows ?? "true", require_inventory: cfg.require_inventory ?? "true",
     one_req_per_day: cfg.one_req_per_day ?? "false", req_per_day_limit: cfg.req_per_day_limit ?? "1",
+    req_reset_hour: cfg.req_reset_hour ?? "1",
   });
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -1783,7 +1784,9 @@ function SchedulingPanel({ cfg, onChanged, flash }: { cfg: Record<string, string
     dispatch_open: cfg.dispatch_open ?? "13:00", dispatch_close: cfg.dispatch_close ?? "16:00",
     enforce_windows: cfg.enforce_windows ?? "true", require_inventory: cfg.require_inventory ?? "true",
     one_req_per_day: cfg.one_req_per_day ?? "false", req_per_day_limit: cfg.req_per_day_limit ?? "1",
+    req_reset_hour: cfg.req_reset_hour ?? "1",
   }); }, [cfg, dirty]);
+  const resetLabel = (() => { const h = Number(f.req_reset_hour) || 0; const ap = h < 12 ? "AM" : "PM"; const h12 = h % 12 === 0 ? 12 : h % 12; return `${h12}:00 ${ap}`; })();
   const set = (k: keyof typeof f, v: string) => { setDirty(true); setF((s) => ({ ...s, [k]: v })); };
   async function save() {
     setBusy(true);
@@ -1815,7 +1818,12 @@ function SchedulingPanel({ cfg, onChanged, flash }: { cfg: Record<string, string
           <div className="field"><label>Max per branch per day</label>
             <input type="number" min="1" value={f.req_per_day_limit} onChange={(e) => set("req_per_day_limit", e.target.value)} disabled={f.one_req_per_day !== "true"} /></div>
         </div>
-        <div className="sub" style={{ marginTop: -4, marginBottom: 10 }}>Counts per branch, whoever raises it (the branch manager or FnB). A rejected requisition doesn&apos;t use up the day.</div>
+        <div className="row2">
+          <div className="field"><label>Day resets at (hour, 0–23)</label>
+            <input type="number" min="0" max="23" value={f.req_reset_hour} onChange={(e) => set("req_reset_hour", e.target.value)} disabled={f.one_req_per_day !== "true"} /></div>
+          <div className="field"><label>&nbsp;</label><div className="sub" style={{ paddingTop: 9 }}>Count resets at <b>{resetLabel}</b> {f.timezone || "Asia/Karachi"} time.</div></div>
+        </div>
+        <div className="sub" style={{ marginTop: -4, marginBottom: 10 }}>Counts per branch, whoever raises it (the branch manager or FnB). A rejected requisition doesn&apos;t use up the day. After a branch hits its limit it can order again at the next <b>{resetLabel}</b> — e.g. an order at 8:32 AM blocks the branch until {resetLabel} the next day.</div>
         <button className="btn" disabled={busy} onClick={save}><Check size={15} /> Save timings</button>
       </div>
     </div>
