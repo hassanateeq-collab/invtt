@@ -460,7 +460,7 @@ function ReceiveTab({ items, reports, vendors, locations, onChanged, flash }: {
   const recent = reports.filter((r) => r.type === "Receipt").slice(0, 15);
   return (
     <>
-      <div className="hint">Receive stock. Choose <b>Receive for</b> — the Main Warehouse, or a <b>branch</b> (for items bought directly for that branch). Pick the <b>company (vendor)</b>, add the items with quantity, invoice price and (where it matters) <b>MFG / EXP</b> dates, attach the <b>bill</b>, and submit. The receipt and bill are logged for Accounts to approve.</div>
+      <div className="hint">Receive stock. Choose <b>Receive for</b> — the Main Warehouse, or a <b>branch</b> (for items bought directly for that branch). Pick the <b>company (vendor)</b>, add the items with quantity, invoice price and (where it matters) <b>MFG / EXP</b> dates, attach the <b>bill</b>, and submit. If the <b>unit price</b> you enter differs from the item&apos;s saved price, it updates that item&apos;s price (the change is logged in Reports). The receipt and bill are logged for Accounts to approve.</div>
 
       <div className="toolbar">
         <div className="field" style={{ minWidth: 220, margin: 0 }}>
