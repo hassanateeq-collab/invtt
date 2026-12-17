@@ -329,6 +329,26 @@ export interface BranchSpendDetail {
   value: number | null;
 }
 
+export interface DtbCostRow {
+  item_id: string;
+  sku: string;
+  name: string;
+  company: string | null;
+  times: number;
+  total_qty: number;
+  total_spent: number;
+  last_ts: string | null;
+}
+export interface DtbCostDetail {
+  ts: string;
+  branch: string | null;
+  qty: number | null;
+  unit_price: number | null;
+  total: number | null;
+  supplier: string | null;
+  ref: string | null;
+}
+
 export interface ReceiveBatchItem {
   name: string;
   sku: string;

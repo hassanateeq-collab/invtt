@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, ReqMessage, Batch } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, ReqMessage, Batch, DtbCostRow, DtbCostDetail } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -154,6 +154,17 @@ export async function fetchBatches(location = "WH"): Promise<Batch[]> {
 export const batchAdd = (p: { item_id: string; mfg: string | null; exp: string | null; qty: number; location?: string; unit_price?: number | null; note?: string | null }) =>
   rpc<string>("batch_add", { p_item: p.item_id, p_mfg: p.mfg, p_exp: p.exp, p_qty: p.qty, p_location: p.location ?? "WH", p_unit_price: p.unit_price ?? null, p_note: p.note ?? null });
 export const batchDelete = (id: string) => rpc<void>("batch_delete", { p_id: id });
+
+// ---- FnB · direct-to-branch (DTB) items, receiving, costing ----------------
+export const dtbItemAdd = (p: Record<string, unknown>) => rpc<string>("dtb_item_add", { p });
+export const dtbReceive = (vendor: string | null, billB64: string | null, billMime: string | null, fileName: string | null, branch: string, lines: ReceiveLine[]) =>
+  rpc<string>("dtb_receive", { p_vendor: vendor, p_bill_b64: billB64, p_bill_mime: billMime, p_file_name: fileName, p_branch: branch, p_lines: lines });
+export async function fetchDtbCosting(from: string | null, to: string | null): Promise<DtbCostRow[]> {
+  return rpc<DtbCostRow[]>("dtb_costing", { p_from: from, p_to: to });
+}
+export async function fetchDtbCostingDetail(itemId: string, from: string | null, to: string | null): Promise<DtbCostDetail[]> {
+  return rpc<DtbCostDetail[]>("dtb_costing_detail", { p_item: itemId, p_from: from, p_to: to });
+}
 
 // ---- Users (admin) ---------------------------------------------------------
 export async function fetchUsers(): Promise<UserRow[]> {
