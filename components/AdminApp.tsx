@@ -7,7 +7,7 @@ import {
 import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow, Batch, BatchAlloc } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
-  fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, requisitionAdminEdit, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail, fetchReqUnread,
+  fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, requisitionAdminEdit, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail, fetchReqMsgCounts,
   itemUpsert, itemDelete, itemsImport, stockAdjust, receiveBatch, fileToBill, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
   fetchBatches, batchAdd, batchDelete, fetchItemImage,
@@ -50,7 +50,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
 
   const refresh = useCallback(async () => {
     const [l, i, s, r, d, rp, u, o, v, rc, ug, c, bm, po, n, pol, un, bt] = await Promise.all([
-      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchConfig(), fetchBenchmarks(), fetchPurchaseOrder(), fetchNotifications(), fetchPurchaseOrders(), fetchReqUnread().catch(() => ({})), fetchBatches("WH").catch(() => []),
+      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchConfig(), fetchBenchmarks(), fetchPurchaseOrder(), fetchNotifications(), fetchPurchaseOrders(), fetchReqMsgCounts().catch(() => ({})), fetchBatches("WH").catch(() => []),
     ]);
     setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug); setCfg(c); setBenchmarks(bm); setPurchase(po); setNotifs(n); setPos(pol); setUnread(un); setBatches(bt);
   }, []);

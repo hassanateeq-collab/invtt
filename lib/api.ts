@@ -134,6 +134,14 @@ export async function fetchReqUnread(): Promise<Record<string, number>> {
   ((data as { requisition_id: string; n: number }[] | null) ?? []).forEach((r) => { m[r.requisition_id] = Number(r.n); });
   return m;
 }
+// total messages per requisition (used for the admin's chat icon count)
+export async function fetchReqMsgCounts(): Promise<Record<string, number>> {
+  const { data, error } = await supabase.rpc("req_msg_counts");
+  if (error) throw new Error(error.message);
+  const m: Record<string, number> = {};
+  ((data as { requisition_id: string; n: number }[] | null) ?? []).forEach((r) => { m[r.requisition_id] = Number(r.n); });
+  return m;
+}
 export const requisitionCollect = (p_req: string, lines: { item_id: string; qty: number }[]) =>
   rpc<string>("requisition_collect", { p_req, p_lines: lines });
 export const dispatchCreate = (p_branch: string, lines: { item_id: string; qty: number }[], note: string | null) =>
