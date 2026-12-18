@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback, Fragment } from "react";
 import { Send, ClipboardList, Search, PackagePlus, Plus, Paperclip, X, Check, Coins, Boxes, Download, Trash2, ChevronRight, ChevronDown } from "lucide-react";
-import type { Profile, Location, Item, Requisition, BranchInventory, Notification, DtbCostRow, DtbCostDetail } from "@/lib/types";
-import { fetchLocations, fetchItems, fetchRequisitions, requisitionCreate, signOut, fetchConfig, fetchBranchInventory, fetchNotifications, notificationsMarkSeen, fetchReqUnread, dtbItemAdd, dtbReceive, fileToBill, fetchDtbCosting, fetchDtbCostingDetail } from "@/lib/api";
+import type { Profile, Location, Item, OrderItem, Requisition, BranchInventory, Notification, DtbCostRow, DtbCostDetail } from "@/lib/types";
+import { fetchLocations, fetchOrderItems, fetchRequisitions, requisitionCreate, signOut, fetchConfig, fetchBranchInventory, fetchNotifications, notificationsMarkSeen, fetchReqUnread, dtbItemAdd, dtbReceive, fileToBill, fetchDtbCosting, fetchDtbCostingDetail } from "@/lib/api";
 import { num, money, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12, NotifBell, InstallApp, itemLineMeta, ChatButton, ReqChat, csvDownload, cx } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
@@ -13,7 +13,7 @@ const statusTone = (s: string) => s === "Pending" ? "amber" : s === "Accepted" ?
 export function FnBApp({ profile }: { profile: Profile }) {
   const [tab, setTab] = useState<Tab>("order");
   const [locations, setLocations] = useState<Location[]>([]);
-  const [items, setItems] = useState<Item[]>([]);
+  const [items, setItems] = useState<OrderItem[]>([]);
   const [reqs, setReqs] = useState<Requisition[]>([]);
   const [cfg, setCfg] = useState<Record<string, string>>({});
   const [inv, setInv] = useState<BranchInventory[]>([]);
@@ -25,7 +25,7 @@ export function FnBApp({ profile }: { profile: Profile }) {
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, it, r, c, bi, n, u] = await Promise.all([fetchLocations(), fetchItems(), fetchRequisitions(), fetchConfig(), fetchBranchInventory(), fetchNotifications(), fetchReqUnread().catch(() => ({}))]);
+    const [l, it, r, c, bi, n, u] = await Promise.all([fetchLocations(), fetchOrderItems(), fetchRequisitions(), fetchConfig(), fetchBranchInventory(), fetchNotifications(), fetchReqUnread().catch(() => ({}))]);
     setLocations(l); setItems(it); setReqs(r); setCfg(c); setInv(bi); setNotifs(n); setUnread(u);
   }, []);
   useEffect(() => {
@@ -65,7 +65,7 @@ export function FnBApp({ profile }: { profile: Profile }) {
 }
 
 function OrderTab({ branches, items, cfg, inv, reqs, me, onChanged, flash }: {
-  branches: Location[]; items: Item[]; cfg: Record<string, string>; inv: BranchInventory[]; reqs: Requisition[]; me: string; onChanged: () => Promise<void>; flash: (m: string) => void;
+  branches: Location[]; items: OrderItem[]; cfg: Record<string, string>; inv: BranchInventory[]; reqs: Requisition[]; me: string; onChanged: () => Promise<void>; flash: (m: string) => void;
 }) {
   const [branch, setBranch] = useState("");
   const [q, setQ] = useState("");
@@ -97,8 +97,9 @@ function OrderTab({ branches, items, cfg, inv, reqs, me, onChanged, flash }: {
     return (s ? items.filter((i) => (i.name + " " + (i.category ?? "") + " " + (i.company ?? "") + " " + (i.vendor ?? "")).toLowerCase().includes(s)) : items).slice(0, 120);
   }, [items, q]);
   const picked = Object.values(qtys).filter((v) => Number(v) > 0).length;
+  const availMap = useMemo(() => new Map(items.map((i) => [i.id, i.available])), [items]);
   async function send() {
-    const lines = Object.entries(qtys).map(([item_id, v]) => ({ item_id, qty: Number(v) || 0 })).filter((l) => l.qty > 0);
+    const lines = Object.entries(qtys).map(([item_id, v]) => ({ item_id, qty: Number(v) || 0 })).filter((l) => l.qty > 0 && availMap.get(l.item_id) !== false);
     if (!branch || !canOrder || !noteOk) return;
     setBusy(true);
     try {
@@ -128,12 +129,14 @@ function OrderTab({ branches, items, cfg, inv, reqs, me, onChanged, flash }: {
             <table>
               <thead><tr><th>Item</th><th>Company</th><th>Category</th><th>Packaging</th><th className="num">Order qty</th></tr></thead>
               <tbody>{rows.map((i) => (
-                <tr key={i.id}>
+                <tr key={i.id} style={{ opacity: i.available ? 1 : 0.6 }}>
                   <td className="strong">{i.name}<div className="sub">{i.sku}</div></td>
                   <td className="sub">{[i.company, i.vendor].filter(Boolean).join(" · ") || "—"}</td>
                   <td className="sub">{i.category ?? "—"}</td>
                   <td className="sub">{i.packaging ?? "—"} {i.pack_size ?? ""}</td>
-                  <td className="num"><input className="qtyinput" type="number" min="0" value={qtys[i.id] ?? ""} onChange={(e) => setQtys((s) => ({ ...s, [i.id]: e.target.value }))} placeholder="0" /></td>
+                  <td className="num">{i.available
+                    ? <input className="qtyinput" type="number" min="0" value={qtys[i.id] ?? ""} onChange={(e) => setQtys((s) => ({ ...s, [i.id]: e.target.value }))} placeholder="0" />
+                    : <Badge tone="red">Out of stock</Badge>}</td>
                 </tr>
               ))}</tbody>
             </table>

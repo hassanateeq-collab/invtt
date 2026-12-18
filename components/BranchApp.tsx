@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { Package, ClipboardList, Inbox, Search, Send, Check, ClipboardCheck, Printer } from "lucide-react";
-import type { Profile, StockRow, Requisition, Dispatch, Item, BranchInventory, Notification } from "@/lib/types";
+import type { Profile, StockRow, Requisition, Dispatch, Item, OrderItem, BranchInventory, Notification } from "@/lib/types";
 import {
-  fetchStock, fetchItems, fetchRequisitions, fetchDispatches,
+  fetchStock, fetchOrderItems, fetchRequisitions, fetchDispatches,
   requisitionCreate, dispatchReceive, signOut,
   fetchConfig, fetchBranchInventory, branchInventorySubmit,
   fetchNotifications, notificationsMarkSeen, fetchReqUnread,
@@ -21,7 +21,7 @@ export function BranchApp({ profile }: { profile: Profile }) {
   const branch = profile.branch!;
   const [tab, setTab] = useState<Tab>("stock");
   const [stock, setStock] = useState<StockRow[]>([]);
-  const [items, setItems] = useState<Item[]>([]);
+  const [items, setItems] = useState<OrderItem[]>([]);
   const [reqs, setReqs] = useState<Requisition[]>([]);
   const [dispatches, setDispatches] = useState<Dispatch[]>([]);
   const [cfg, setCfg] = useState<Record<string, string>>({});
@@ -34,7 +34,7 @@ export function BranchApp({ profile }: { profile: Profile }) {
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [s, it, r, d, c, bi, n, u] = await Promise.all([fetchStock(branch), fetchItems(), fetchRequisitions(), fetchDispatches(), fetchConfig(), fetchBranchInventory(), fetchNotifications(), fetchReqUnread().catch(() => ({}))]);
+    const [s, it, r, d, c, bi, n, u] = await Promise.all([fetchStock(branch), fetchOrderItems(), fetchRequisitions(), fetchDispatches(), fetchConfig(), fetchBranchInventory(), fetchNotifications(), fetchReqUnread().catch(() => ({}))]);
     setStock(s); setItems(it); setReqs(r); setDispatches(d); setCfg(c); setInv(bi); setNotifs(n); setUnread(u);
   }, [branch]);
   useEffect(() => {
@@ -156,7 +156,7 @@ function DailyInventory({ stock, items, received, inv, branch, today, onChanged,
   );
 }
 
-function MyStock({ stock, items, dispatches, reqs, canOrder, orderReason, onChanged, flash }: { stock: StockRow[]; items: Item[]; dispatches: Dispatch[]; reqs: Requisition[]; canOrder: boolean; orderReason: string; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+function MyStock({ stock, items, dispatches, reqs, canOrder, orderReason, onChanged, flash }: { stock: StockRow[]; items: OrderItem[]; dispatches: Dispatch[]; reqs: Requisition[]; canOrder: boolean; orderReason: string; onChanged: () => Promise<void>; flash: (m: string) => void }) {
   const [q, setQ] = useState(""); const [request, setRequest] = useState(false); const [picking, setPicking] = useState(false); const [printDN, setPrintDN] = useState<Dispatch | null>(null);
   const rows = useMemo(() => { const s = q.trim().toLowerCase(); return (s ? stock.filter((i) => i.name.toLowerCase().includes(s)) : stock).sort((a, b) => a.name.localeCompare(b.name)); }, [stock, q]);
   const notes = useMemo(() => dispatches.filter((d) => d.status !== "Requested")
@@ -211,25 +211,28 @@ function MyStock({ stock, items, dispatches, reqs, canOrder, orderReason, onChan
   );
 }
 
-function RequestBuilder({ items, onClose, onSaved }: { items: Item[]; onClose: () => void; onSaved: (m: string) => void }) {
+function RequestBuilder({ items, onClose, onSaved }: { items: OrderItem[]; onClose: () => void; onSaved: (m: string) => void }) {
   const [q, setQ] = useState(""); const [qtys, setQtys] = useState<Record<string, string>>({}); const [note, setNote] = useState(""); const [busy, setBusy] = useState(false);
-  const rows = useMemo(() => { const s = q.trim().toLowerCase(); return (s ? items.filter((i) => i.name.toLowerCase().includes(s)) : items).slice(0, 80); }, [items, q]);
+  const rows = useMemo(() => { const s = q.trim().toLowerCase(); return (s ? items.filter((i) => i.name.toLowerCase().includes(s)) : items).slice(0, 120); }, [items, q]);
+  const avail = useMemo(() => new Map(items.map((i) => [i.id, i.available])), [items]);
   const noteOk = note.trim().length > 0;
   async function save() {
-    const lines = Object.entries(qtys).map(([item_id, v]) => ({ item_id, qty: Number(v) || 0 })).filter((l) => l.qty > 0);
+    const lines = Object.entries(qtys).map(([item_id, v]) => ({ item_id, qty: Number(v) || 0 })).filter((l) => l.qty > 0 && avail.get(l.item_id) !== false);
     if (!noteOk) return; setBusy(true);
     try { const ref = await requisitionCreate(lines, note.trim()); onSaved(`Requisition sent — ${ref}`); } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
   }
   return (
     <Modal title="Raise a requisition" onClose={onClose} wide
       footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy || !noteOk} onClick={save}>Send requisition</button></>}>
-      <div className="sub">Type a quantity next to any item you need (optional), and fill the note box below.</div>
+      <div className="sub">Type a quantity next to any item you need (optional), and fill the note box below. Out-of-stock items can&apos;t be ordered — mention them in the note if needed.</div>
       <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find items…" /></div>
       <div style={{ maxHeight: 320, overflow: "auto", border: "1px solid var(--line)", borderRadius: 8 }}>
         {rows.map((i) => (
-          <div className="dnrow" key={i.id} style={{ padding: "8px 12px" }}>
+          <div className="dnrow" key={i.id} style={{ padding: "8px 12px", opacity: i.available ? 1 : 0.6 }}>
             <span>{i.name}<div className="sub">{i.packaging ?? ""} {i.pack_size ?? ""}</div></span>
-            <input className="qtyinput" type="number" min="0" value={qtys[i.id] ?? ""} onChange={(e) => setQtys((s) => ({ ...s, [i.id]: e.target.value }))} placeholder="qty" />
+            {i.available
+              ? <input className="qtyinput" type="number" min="0" value={qtys[i.id] ?? ""} onChange={(e) => setQtys((s) => ({ ...s, [i.id]: e.target.value }))} placeholder="qty" />
+              : <Badge tone="red">Out of stock</Badge>}
           </div>
         ))}
       </div>

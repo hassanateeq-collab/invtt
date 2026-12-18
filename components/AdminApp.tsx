@@ -383,14 +383,29 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
   });
   const [isDtb, setIsDtb] = useState(item?.is_dtb ?? false);
   const [isHk, setIsHk] = useState(item?.is_housekeeping ?? false);
+  const [photo, setPhoto] = useState<{ b64: string; mime: string } | null>(null);
+  const [photoTouched, setPhotoTouched] = useState(false);
+  const [existingPhoto, setExistingPhoto] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
+  useEffect(() => {
+    let on = true;
+    if (item?.has_image) fetchItemImage(item.id).then((d) => { if (on && d?.image_b64) setExistingPhoto(`data:${d.image_mime || "image/jpeg"};base64,${d.image_b64}`); }).catch(() => {});
+    return () => { on = false; };
+  }, [item]);
+  async function onPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]; if (!file) return;
+    try { const up = await fileToBill(file); setPhoto({ b64: up.b64, mime: up.mime }); setPhotoTouched(true); }
+    catch { alert("Could not read the photo."); }
+  }
   async function save() {
     setBusy(true);
     try {
-      await itemUpsert({ id: item?.id, name: f.name.trim(), company: f.company.trim() || null, vendor: f.vendor.trim() || null, category: f.category.trim() || null,
+      const payload: Record<string, unknown> = { id: item?.id, name: f.name.trim(), company: f.company.trim() || null, vendor: f.vendor.trim() || null, category: f.category.trim() || null,
         packaging: f.packaging.trim() || null, pack_size: f.pack_size.trim() || null, unit_price: Number(f.unit_price) || 0,
-        is_dtb: isDtb, is_housekeeping: isHk, wh_qty: f.wh_qty === "" ? null : Number(f.wh_qty) || 0 });
+        is_dtb: isDtb, is_housekeeping: isHk, wh_qty: f.wh_qty === "" ? null : Number(f.wh_qty) || 0 };
+      if (photoTouched) { payload.image_b64 = photo?.b64 ?? ""; payload.image_mime = photo?.mime ?? ""; }
+      await itemUpsert(payload);
       onSaved(item ? "Item updated" : "Item added");
     } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
   }
@@ -416,6 +431,21 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
       <div className="row2">
         <div className="field"><label>Unit price</label><input type="number" value={f.unit_price} onChange={(e) => set("unit_price", e.target.value)} /></div>
         <div className="field"><label>Warehouse stock</label><input type="number" value={f.wh_qty} onChange={(e) => set("wh_qty", e.target.value)} placeholder="0" disabled={isDtb} /></div>
+      </div>
+      <div className="field">
+        <label>Photo (optional)</label>
+        {(photo || existingPhoto) ? (
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={photo ? `data:${photo.mime};base64,${photo.b64}` : existingPhoto!} alt="item" style={{ width: 72, height: 72, objectFit: "cover", borderRadius: 8, border: "1px solid var(--line)" }} />
+            <label className="btn sec" style={{ cursor: "pointer" }}><Upload size={14} /> Change
+              <input type="file" accept="image/*" style={{ display: "none" }} onChange={onPhoto} /></label>
+            <button className="btn sm sec" onClick={() => { setPhoto(null); setExistingPhoto(null); setPhotoTouched(true); }}><X size={13} /> Remove</button>
+          </div>
+        ) : (
+          <label className="btn sec" style={{ cursor: "pointer" }}><Upload size={14} /> Upload photo
+            <input type="file" accept="image/*" style={{ display: "none" }} onChange={onPhoto} /></label>
+        )}
       </div>
       <label style={{ display: "flex", alignItems: "flex-start", gap: 9, cursor: "pointer", marginTop: 4 }}>
         <input type="checkbox" checked={isDtb} onChange={(e) => setIsDtb(e.target.checked)} style={{ marginTop: 3 }} />

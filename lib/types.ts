@@ -167,6 +167,12 @@ export interface ItemWH extends Item {
   has_image: boolean;
 }
 
+// supply.orderable_items() — items a requester can order, with warehouse availability
+export interface OrderItem extends Item {
+  wh_qty: number;
+  available: boolean;
+}
+
 // supply.v_stock — on-hand per item+location with value + low flag
 export interface StockRow {
   item_id: string;

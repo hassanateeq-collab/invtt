@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, ReqMessage, Batch, DtbCostRow, DtbCostDetail } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, OrderItem, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, ReqMessage, Batch, DtbCostRow, DtbCostDetail } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -34,6 +34,10 @@ export async function fetchItems(): Promise<Item[]> {
   const { data, error } = await supabase.from("items").select("*").eq("archived", false).order("name");
   if (error) throw new Error(error.message);
   return (data ?? []) as Item[];
+}
+// items a requester can order, with warehouse availability (out-of-stock flag)
+export async function fetchOrderItems(): Promise<OrderItem[]> {
+  return rpc<OrderItem[]>("orderable_items", {});
 }
 export async function fetchStock(location?: string): Promise<StockRow[]> {
   let q = supabase.from("v_stock").select("*").order("name");
