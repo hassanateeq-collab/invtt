@@ -31,7 +31,7 @@ export function HousekeepingApp({ profile }: { profile: Profile }) {
   }, [refresh]);
 
   const branches = locations.filter((l) => !l.is_warehouse);
-  const hkItems = useMemo(() => items.filter((i) => i.is_housekeeping), [items]);
+  const hkItems = useMemo(() => items.filter((i) => i.is_housekeeping || ["cleaning", "supplies"].includes((i.category ?? "").trim().toLowerCase())), [items]);
   const openReqs = reqs.filter((r) => r.status === "Pending" || r.status === "Accepted").length;
   const groups: NavGroup[] = [
     { group: "Housekeeping", items: [
@@ -118,7 +118,7 @@ function HkOrderTab({ branches, items, cfg, reqs, me, onChanged, flash }: {
   }
   return (
     <>
-      <div className="hint">Request <b>cleaning items &amp; housekeeping supplies</b> for any branch. Pick the branch, set quantities, and send. (You can only request housekeeping items.)</div>
+      <div className="hint">Request <b>cleaning items &amp; supplies</b> for any branch — all cleaning &amp; supplies items are shown here. Pick the branch, set quantities, and send.</div>
       {!canOrder && reason && <div className="hint" style={{ borderLeftColor: "var(--amber)" }}>⏳ {reason}</div>}
       <div className="toolbar">
         <div className="field" style={{ marginBottom: 0 }}>
@@ -171,7 +171,7 @@ function HkItemsTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged: (
   }, [items, q]);
   return (
     <>
-      <div className="hint">Add the cleaning items &amp; housekeeping tools you need. A <b>photo is required</b> for each item — Admin sees it on the warehouse stock list. You can add items; editing and deleting are done by Admin.</div>
+      <div className="hint">All <b>cleaning items &amp; supplies</b> are listed here with their photo and current stock. Add a new one with “Add item” (a <b>photo is required</b>); editing and deleting are done by Admin.</div>
       <div className="toolbar">
         <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items…" /></div>
         <div className="spacer" />
