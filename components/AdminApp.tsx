@@ -7,7 +7,7 @@ import {
 import type { Profile, Location, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow, Batch, BatchAlloc } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
-  fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail, fetchReqUnread,
+  fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, requisitionAdminEdit, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail, fetchReqUnread,
   itemUpsert, itemDelete, itemsImport, stockAdjust, receiveBatch, fileToBill, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
   fetchBatches, batchAdd, batchDelete, fetchItemImage,
@@ -107,7 +107,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "fifo" && <FifoTab batches={batches} items={items} onChanged={refresh} flash={flash} />}
       {tab === "receive" && <ReceiveTab items={items} reports={reports} vendors={vendors} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "reports" && <ReportsTab reports={reports} />}
-      {tab === "requisitions" && <RequisitionsTab reqs={reqs} dispatches={dispatches} unread={unread} onChat={openChat} onChanged={refresh} flash={flash} />}
+      {tab === "requisitions" && <RequisitionsTab reqs={reqs} dispatches={dispatches} items={items} unread={unread} onChat={openChat} onChanged={refresh} flash={flash} />}
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
       {tab === "dispatches" && <DispatchesTab dispatches={dispatches} reqs={reqs} onChanged={refresh} flash={flash} />}
       {tab === "usage" && <UsageTab usage={usage} locations={locations} />}
@@ -594,8 +594,9 @@ function BillLink({ id }: { id: string }) {
 }
 
 // ---- Requisitions ----------------------------------------------------------
-function RequisitionsTab({ reqs, dispatches, unread, onChat, onChanged, flash }: { reqs: Requisition[]; dispatches: Dispatch[]; unread: Record<string, number>; onChat: (r: Requisition) => void; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+function RequisitionsTab({ reqs, dispatches, items, unread, onChat, onChanged, flash }: { reqs: Requisition[]; dispatches: Dispatch[]; items: ItemWH[]; unread: Record<string, number>; onChat: (r: Requisition) => void; onChanged: () => Promise<void>; flash: (m: string) => void }) {
   const [busy, setBusy] = useState(false);
+  const [edit, setEdit] = useState<Requisition | null>(null);
   const dispFor = (reqId: string) => dispatches.find((d) => d.requisition_id === reqId) ?? null;
   async function markReady(id: string) {
     setBusy(true);
@@ -613,7 +614,10 @@ function RequisitionsTab({ reqs, dispatches, unread, onChat, onChanged, flash }:
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <h3>{r.ref}</h3><span className="sub2">{r.branch} · {r.raised_by} · {fmtDate(r.created_at)}</span>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}><ChatButton n={unread[r.id] || 0} onClick={() => onChat(r)} /><Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge></div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {r.status !== "Collected" && r.status !== "Rejected" && <button className="btn sm sec" title="Add items / edit note" onClick={() => setEdit(r)}><Pencil size={13} /> Edit</button>}
+                <ChatButton n={unread[r.id] || 0} onClick={() => onChat(r)} /><Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge>
+              </div>
             </div>
             <div style={{ padding: "12px 18px" }}>
               {r.requisition_lines.map((l) => (
@@ -640,7 +644,66 @@ function RequisitionsTab({ reqs, dispatches, unread, onChat, onChanged, flash }:
           </div>
         );
       })}
+      {edit && <RequisitionEditModal req={edit} items={items} onClose={() => setEdit(null)} onSaved={async (m) => { setEdit(null); flash(m); await onChanged(); }} />}
     </>
+  );
+}
+
+function RequisitionEditModal({ req, items, onClose, onSaved }: { req: Requisition; items: ItemWH[]; onClose: () => void; onSaved: (m: string) => void }) {
+  const [note, setNote] = useState(req.note ?? "");
+  const [adds, setAdds] = useState<{ item_id: string; name: string; sku: string; qty: string }[]>([]);
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const onReq = useMemo(() => new Set(req.requisition_lines.map((l) => l.item_id)), [req]);
+  const matches = useMemo(() => {
+    const s = q.trim().toLowerCase(); if (!s) return [];
+    return items.filter((i) => !onReq.has(i.id) && !adds.some((a) => a.item_id === i.id) && (i.name + " " + i.sku + " " + (i.company ?? "")).toLowerCase().includes(s)).slice(0, 8);
+  }, [items, q, onReq, adds]);
+  function add(i: ItemWH) { setAdds((s) => [...s, { item_id: i.id, name: i.name, sku: i.sku, qty: "1" }]); setQ(""); }
+  const setQty = (id: string, v: string) => setAdds((s) => s.map((a) => a.item_id === id ? { ...a, qty: v } : a));
+  const remove = (id: string) => setAdds((s) => s.filter((a) => a.item_id !== id));
+  async function save() {
+    const lines = adds.map((a) => ({ item_id: a.item_id, qty: Number(a.qty) || 0 })).filter((l) => l.qty > 0);
+    setBusy(true);
+    try { await requisitionAdminEdit(req.id, lines, note.trim() || null); onSaved(`${req.ref} updated`); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
+  }
+  return (
+    <Modal title={`Edit ${req.ref} — ${req.branch}`} onClose={onClose} wide
+      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy} onClick={save}><Check size={15} /> Save</button></>}>
+      <div className="sub" style={{ marginBottom: 10 }}>Add more items to this requisition and edit the note. Existing items:</div>
+      <div style={{ border: "1px solid var(--line)", borderRadius: 8, overflow: "hidden", marginBottom: 12 }}>
+        {req.requisition_lines.map((l) => (
+          <div className="dnrow" key={l.id} style={{ padding: "6px 12px" }}><span>{l.items?.name}</span><b>{num(l.qty)}</b></div>
+        ))}
+        {req.requisition_lines.length === 0 && <div className="sub" style={{ padding: "8px 12px" }}>No items yet.</div>}
+      </div>
+      <div className="field">
+        <label>Add item</label>
+        <div className="search" style={{ width: "100%" }}><Search size={14} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find item to add…" /></div>
+        {matches.length > 0 && (
+          <div style={{ border: "1px solid var(--line)", borderRadius: 8, marginTop: 6, overflow: "hidden" }}>
+            {matches.map((i) => <button key={i.id} className="bellitem" onClick={() => add(i)}><div className="t">{i.name}<span>{i.sku}{i.company ? ` · ${i.company}` : ""}</span></div></button>)}
+          </div>
+        )}
+      </div>
+      {adds.length > 0 && (
+        <div style={{ border: "1px solid var(--line)", borderRadius: 8, overflow: "hidden", marginBottom: 12 }}>
+          {adds.map((a) => (
+            <div className="dnrow" key={a.item_id} style={{ padding: "7px 12px" }}>
+              <span>{a.name}<div className="sub">{a.sku}</div></span>
+              <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <input className="qtyinput" type="number" min="0" value={a.qty} onChange={(e) => setQty(a.item_id, e.target.value)} />
+                <button className="btn sm danger" onClick={() => remove(a.item_id)}><Trash2 size={13} /></button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="field"><label>Note / missing items</label>
+        <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} style={{ width: "100%", padding: "8px 12px", borderRadius: 8, border: "1px solid var(--line)", resize: "vertical", fontFamily: "inherit" }} />
+      </div>
+    </Modal>
   );
 }
 

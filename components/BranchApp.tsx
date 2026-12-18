@@ -65,7 +65,7 @@ export function BranchApp({ profile }: { profile: Profile }) {
   const resetLabel = `${resetHour % 12 === 0 ? 12 : resetHour % 12}:00 ${resetHour < 12 ? "AM" : "PM"}`;
   const reqDayOf = (d: Date) => new Date(d.getTime() - resetHour * 3600000).toLocaleDateString("en-CA", { timeZone: tz });
   const windowDay = reqDayOf(new Date());
-  const todaysReqCount = reqs.filter((r) => r.branch === branch && r.status !== "Rejected" && reqDayOf(new Date(r.created_at)) === windowDay).length;
+  const todaysReqCount = reqs.filter((r) => r.branch === branch && r.raised_by === profile.full_name && r.status !== "Rejected" && reqDayOf(new Date(r.created_at)) === windowDay).length;
   const reachedLimit = onePerDay && todaysReqCount >= reqLimit;
   const canOrder = (!needInv || submittedToday) && orderWindow && !reachedLimit;
   const orderReason = reachedLimit

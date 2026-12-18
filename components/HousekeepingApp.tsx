@@ -45,7 +45,7 @@ export function HousekeepingApp({ profile }: { profile: Profile }) {
     <Shell brandSub="Housekeeping · All branches" groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? "Housekeeping"} whoSub={profile.email ?? "Housekeeping manager"} onSignOut={() => signOut()}
       title={TITLES[tab]} topRight={<><div className="spacer-top" /><InstallApp /><NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }} onItemClick={() => setTab("requisitions")} /><div className="wh-pill"><span className="d" /> Housekeeping</div></>}>
-      {tab === "order" && <HkOrderTab branches={branches} items={hkItems} cfg={cfg} reqs={reqs} onChanged={refresh} flash={flash} />}
+      {tab === "order" && <HkOrderTab branches={branches} items={hkItems} cfg={cfg} reqs={reqs} me={profile.full_name ?? ""} onChanged={refresh} flash={flash} />}
       {tab === "requisitions" && <ReqList reqs={reqs} />}
       {tab === "items" && <HkItemsTab items={hkItems} onChanged={refresh} flash={flash} />}
       <Toast msg={toast} />
@@ -53,8 +53,8 @@ export function HousekeepingApp({ profile }: { profile: Profile }) {
   );
 }
 
-function HkOrderTab({ branches, items, cfg, reqs, onChanged, flash }: {
-  branches: Location[]; items: Item[]; cfg: Record<string, string>; reqs: Requisition[]; onChanged: () => Promise<void>; flash: (m: string) => void;
+function HkOrderTab({ branches, items, cfg, reqs, me, onChanged, flash }: {
+  branches: Location[]; items: Item[]; cfg: Record<string, string>; reqs: Requisition[]; me: string; onChanged: () => Promise<void>; flash: (m: string) => void;
 }) {
   const [branch, setBranch] = useState("");
   const [q, setQ] = useState("");
@@ -71,10 +71,10 @@ function HkOrderTab({ branches, items, cfg, reqs, onChanged, flash }: {
   const resetLabel = `${resetHour % 12 === 0 ? 12 : resetHour % 12}:00 ${resetHour < 12 ? "AM" : "PM"}`;
   const reqDayOf = (d: Date) => new Date(d.getTime() - resetHour * 3600000).toLocaleDateString("en-CA", { timeZone: tz });
   const windowDay = reqDayOf(new Date());
-  const todaysReqCount = reqs.filter((r) => r.branch === branch && r.status !== "Rejected" && reqDayOf(new Date(r.created_at)) === windowDay).length;
+  const todaysReqCount = reqs.filter((r) => r.branch === branch && r.raised_by === me && r.status !== "Rejected" && reqDayOf(new Date(r.created_at)) === windowDay).length;
   const reachedLimit = onePerDay && todaysReqCount >= reqLimit;
   const canOrder = orderWindow && !reachedLimit;
-  const reason = reachedLimit ? `${branch} has reached today's order limit (${reqLimit}). The next order can be placed after ${resetLabel} (${tz}).`
+  const reason = reachedLimit ? `You've already placed today's order(s) for ${branch}. You can order for ${branch} again after ${resetLabel} (${tz}).`
     : !orderWindow ? `Ordering opens ${fmt12(cfg.req_open, "11:00")}–${fmt12(cfg.req_close, "12:00")} (${tz}).` : "";
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();

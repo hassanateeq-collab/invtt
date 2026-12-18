@@ -117,6 +117,8 @@ export const requisitionDecide = (p_req: string, p_action: "accept" | "reject", 
   rpc<void>("requisition_decide", { p_req, p_action, p_reason });
 export const requisitionReady = (p_req: string) => rpc<void>("requisition_ready", { p_req });
 export const requisitionPrepare = (p_req: string) => rpc<void>("requisition_prepare", { p_req });
+export const requisitionAdminEdit = (p_req: string, lines: { item_id: string; qty: number }[], note: string | null) =>
+  rpc<void>("requisition_admin_edit", { p_req, p_lines: lines, p_note: note });
 // ---- Requisition messages (approver <-> requester chat) --------------------
 export async function fetchReqMessages(reqId: string): Promise<ReqMessage[]> {
   const { data, error } = await supabase.from("requisition_messages").select("*").eq("requisition_id", reqId).order("created_at");
