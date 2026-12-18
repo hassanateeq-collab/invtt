@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { Send, ClipboardList, Search, Boxes, Plus, Check, X, Camera } from "lucide-react";
-import type { Profile, Location, Item, Requisition, Notification } from "@/lib/types";
-import { fetchLocations, fetchItems, fetchRequisitions, requisitionCreate, signOut, fetchConfig, fetchNotifications, notificationsMarkSeen, housekeepingItemAdd, fileToBill } from "@/lib/api";
+import type { Profile, Location, ItemWH, Requisition, Notification } from "@/lib/types";
+import { fetchLocations, fetchItemsWH, fetchRequisitions, requisitionCreate, signOut, fetchConfig, fetchNotifications, notificationsMarkSeen, housekeepingItemAdd, fileToBill, fetchItemImage } from "@/lib/api";
 import { num, money, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12, NotifBell, InstallApp, itemLineMeta } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
@@ -13,7 +13,7 @@ const statusTone = (s: string) => s === "Pending" ? "amber" : s === "Accepted" ?
 export function HousekeepingApp({ profile }: { profile: Profile }) {
   const [tab, setTab] = useState<Tab>("order");
   const [locations, setLocations] = useState<Location[]>([]);
-  const [items, setItems] = useState<Item[]>([]);
+  const [items, setItems] = useState<ItemWH[]>([]);
   const [reqs, setReqs] = useState<Requisition[]>([]);
   const [cfg, setCfg] = useState<Record<string, string>>({});
   const [notifs, setNotifs] = useState<Notification[]>([]);
@@ -21,7 +21,7 @@ export function HousekeepingApp({ profile }: { profile: Profile }) {
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, it, r, c, n] = await Promise.all([fetchLocations(), fetchItems(), fetchRequisitions(), fetchConfig(), fetchNotifications()]);
+    const [l, it, r, c, n] = await Promise.all([fetchLocations(), fetchItemsWH(), fetchRequisitions(), fetchConfig(), fetchNotifications()]);
     setLocations(l); setItems(it); setReqs(r); setCfg(c); setNotifs(n);
   }, []);
   useEffect(() => {
@@ -53,8 +53,32 @@ export function HousekeepingApp({ profile }: { profile: Profile }) {
   );
 }
 
+function ItemPhoto({ id, has }: { id: string; has: boolean }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [big, setBig] = useState(false);
+  useEffect(() => {
+    if (!has) return;
+    let on = true;
+    fetchItemImage(id).then((d) => { if (on && d?.image_b64) setSrc(`data:${d.image_mime || "image/jpeg"};base64,${d.image_b64}`); }).catch(() => {});
+    return () => { on = false; };
+  }, [id, has]);
+  if (!src) return <span className="sub">—</span>;
+  return (
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt="" onClick={() => setBig(true)} style={{ width: 40, height: 40, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)", cursor: "zoom-in", display: "block" }} />
+      {big && (
+        <div onClick={() => setBig(false)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.72)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 200, cursor: "zoom-out", padding: 20 }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src} alt="" style={{ maxWidth: "92vw", maxHeight: "88vh", borderRadius: 10 }} />
+        </div>
+      )}
+    </>
+  );
+}
+
 function HkOrderTab({ branches, items, cfg, reqs, me, onChanged, flash }: {
-  branches: Location[]; items: Item[]; cfg: Record<string, string>; reqs: Requisition[]; me: string; onChanged: () => Promise<void>; flash: (m: string) => void;
+  branches: Location[]; items: ItemWH[]; cfg: Record<string, string>; reqs: Requisition[]; me: string; onChanged: () => Promise<void>; flash: (m: string) => void;
 }) {
   const [branch, setBranch] = useState("");
   const [q, setQ] = useState("");
@@ -110,13 +134,15 @@ function HkOrderTab({ branches, items, cfg, reqs, me, onChanged, flash }: {
         <div className="tablewrap" style={{ maxHeight: "64vh" }}>
           {rows.length === 0 ? <div className="empty">No housekeeping items yet. Add them in “Housekeeping items”.</div> : (
             <table>
-              <thead><tr><th>Item</th><th>Company</th><th>Category</th><th>Packaging</th><th className="num">Qty</th></tr></thead>
+              <thead><tr><th>Photo</th><th>Item</th><th>Company</th><th>Category</th><th>Packaging</th><th className="num">In stock</th><th className="num">Qty</th></tr></thead>
               <tbody>{rows.map((i) => (
                 <tr key={i.id}>
+                  <td><ItemPhoto id={i.id} has={i.has_image} /></td>
                   <td className="strong">{i.name}<div className="sub">{i.sku}</div></td>
                   <td className="sub">{i.company ?? "—"}</td>
                   <td className="sub">{i.category ?? "—"}</td>
                   <td className="sub">{i.packaging ?? "—"} {i.pack_size ?? ""}</td>
+                  <td className="num">{i.wh_qty > 0 ? num(i.wh_qty) : <span className="sub">0</span>}</td>
                   <td className="num"><input className="qtyinput" type="number" min="0" value={qtys[i.id] ?? ""} onChange={(e) => setQtys((s) => ({ ...s, [i.id]: e.target.value }))} placeholder="0" /></td>
                 </tr>
               ))}</tbody>
@@ -135,7 +161,7 @@ function HkOrderTab({ branches, items, cfg, reqs, me, onChanged, flash }: {
   );
 }
 
-function HkItemsTab({ items, onChanged, flash }: { items: Item[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+function HkItemsTab({ items, onChanged, flash }: { items: ItemWH[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
   const [q, setQ] = useState("");
   const [add, setAdd] = useState(false);
   const rows = useMemo(() => {
@@ -155,14 +181,16 @@ function HkItemsTab({ items, onChanged, flash }: { items: Item[]; onChanged: () 
         <div className="tablewrap" style={{ maxHeight: "68vh" }}>
           {rows.length === 0 ? <div className="empty">No items yet. Use “Add item”.</div> : (
             <table>
-              <thead><tr><th>SKU</th><th>Item</th><th>Company</th><th>Category</th><th>Packaging</th><th className="num">Unit price</th></tr></thead>
+              <thead><tr><th>Photo</th><th>SKU</th><th>Item</th><th>Company</th><th>Category</th><th>Packaging</th><th className="num">In stock</th><th className="num">Unit price</th></tr></thead>
               <tbody>{rows.map((i) => (
                 <tr key={i.id}>
+                  <td><ItemPhoto id={i.id} has={i.has_image} /></td>
                   <td className="mono sub">{i.sku}</td>
                   <td className="strong">{i.name}</td>
                   <td className="sub">{i.company ?? "—"}</td>
                   <td className="sub">{i.category ?? "—"}</td>
                   <td className="sub">{i.packaging ?? "—"} {i.pack_size ?? ""}</td>
+                  <td className="num">{num(i.wh_qty)}</td>
                   <td className="num">{money(i.unit_price)}</td>
                 </tr>
               ))}</tbody>
