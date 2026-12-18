@@ -1,8 +1,8 @@
 "use client";
-import { useEffect, useState, useCallback, useMemo } from "react";
-import { PackageCheck, Check, ClipboardList, CalendarClock, Boxes } from "lucide-react";
-import type { Profile, Requisition, Notification, Batch } from "@/lib/types";
-import { fetchRequisitions, fetchNotifications, notificationsMarkSeen, fetchBatches, requisitionPrepare, signOut } from "@/lib/api";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { PackageCheck, Check, ClipboardList, CalendarClock, Boxes, Warehouse, Search } from "lucide-react";
+import type { Profile, Requisition, Notification, Batch, ItemWH } from "@/lib/types";
+import { fetchRequisitions, fetchNotifications, notificationsMarkSeen, fetchBatches, requisitionPrepare, fetchItemsWH, stockAdjust, signOut } from "@/lib/api";
 import { num, fmtDate, fmtYMD, expiryStatus, Badge, Toast, NotifBell, InstallApp, itemLineMeta } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
@@ -25,14 +25,15 @@ export function DispatcherApp({ profile }: { profile: Profile }) {
   const [reqs, setReqs] = useState<Requisition[]>([]);
   const [notifs, setNotifs] = useState<Notification[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
-  const [tab, setTab] = useState<"align" | "waiting">("align");
+  const [items, setItems] = useState<ItemWH[]>([]);
+  const [tab, setTab] = useState<"align" | "waiting" | "stock">("align");
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3500); };
 
   const refresh = useCallback(async () => {
-    const [r, n, b] = await Promise.all([fetchRequisitions(), fetchNotifications(), fetchBatches("WH").catch(() => [])]);
-    setReqs(r); setNotifs(n); setBatches(b);
+    const [r, n, b, it] = await Promise.all([fetchRequisitions(), fetchNotifications(), fetchBatches("WH").catch(() => []), fetchItemsWH().catch(() => [])]);
+    setReqs(r); setNotifs(n); setBatches(b); setItems(it);
   }, []);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -54,17 +55,19 @@ export function DispatcherApp({ profile }: { profile: Profile }) {
     { group: "Dispatcher", items: [
       { key: "align", label: "To align", icon: <Boxes size={18} />, count: toAlign.length, warn: true },
       { key: "waiting", label: "Aligned · waiting for Admin", icon: <CalendarClock size={18} />, count: waiting.length },
+      { key: "stock", label: "Warehouse stock", icon: <Warehouse size={18} /> },
     ] },
   ];
 
   return (
-    <Shell brandSub="Dispatcher · Warehouse" groups={groups} active={tab} onNav={(k) => setTab(k as "align" | "waiting")}
+    <Shell brandSub="Dispatcher · Warehouse" groups={groups} active={tab} onNav={(k) => setTab(k as "align" | "waiting" | "stock")}
       whoName={profile.full_name ?? "Dispatcher"} whoSub={profile.email ?? "Dispatcher"} onSignOut={() => signOut()}
-      title={tab === "align" ? "Align stock for approved orders" : "Aligned — waiting for Admin"}
+      title={tab === "align" ? "Align stock for approved orders" : tab === "waiting" ? "Aligned — waiting for Admin" : "Warehouse stock"}
       topRight={<><div className="spacer-top" /><InstallApp /><NotifBell items={notifs} onOpen={async () => { await notificationsMarkSeen(); await refresh(); }} onItemClick={() => setTab("align")} /><div className="wh-pill"><span className="d" /> Main Warehouse</div></>}>
+      {tab === "stock" && <WhStockTab items={items} flash={flash} />}
       {tab === "align" && <div className="hint">Preha approved these orders. Pull the stock, following the <b>lots to pull</b> below (nearest expiry first), then tap <b>Done — stock aligned</b>. Admin then confirms and it becomes ready for the branch to collect.</div>}
 
-      {list.length === 0 ? (
+      {tab !== "stock" && (list.length === 0 ? (
         <div className="panel"><div className="empty">{tab === "align" ? "Nothing to align right now. Approved orders appear here." : "Nothing waiting. Orders you align sit here until Admin confirms."}</div></div>
       ) : list.map((r) => (
         <div className="panel" key={r.id}>
@@ -99,8 +102,67 @@ export function DispatcherApp({ profile }: { profile: Profile }) {
               : <div className="sub" style={{ marginTop: 10 }}><Check size={14} style={{ verticalAlign: "-2px" }} /> Aligned{r.prepared_by ? ` by ${r.prepared_by}` : ""} — waiting for Admin to confirm & release.</div>}
           </div>
         </div>
-      ))}
+      )))}
       <Toast msg={toast} />
     </Shell>
+  );
+}
+
+// ---- Warehouse stock (dispatcher can update, auto-saves) --------------------
+function WhStockTab({ items, flash }: { items: ItemWH[]; flash: (m: string) => void }) {
+  const [q, setQ] = useState("");
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const [status, setStatus] = useState<Record<string, "saving" | "saved">>({});
+  const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  const rows = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    const list = s ? items.filter((i) => (i.name + " " + i.sku + " " + (i.company ?? "")).toLowerCase().includes(s)) : items.slice();
+    return list.filter((i) => !i.is_dtb).sort((a, b) => a.name.localeCompare(b.name));
+  }, [items, q]);
+  const valOf = (i: ItemWH) => vals[i.id] ?? String(i.wh_qty);
+
+  function onChange(i: ItemWH, v: string) {
+    setVals((s) => ({ ...s, [i.id]: v }));
+    if (timers.current[i.id]) clearTimeout(timers.current[i.id]);
+    timers.current[i.id] = setTimeout(async () => {
+      const n = Number(v);
+      if (v === "" || Number.isNaN(n) || n < 0) return;
+      setStatus((s) => ({ ...s, [i.id]: "saving" }));
+      try {
+        await stockAdjust(i.id, n, "Dispatcher count");
+        setStatus((s) => ({ ...s, [i.id]: "saved" }));
+        setTimeout(() => {
+          setStatus((s) => { const c = { ...s }; delete c[i.id]; return c; });
+          setVals((s) => { const c = { ...s }; delete c[i.id]; return c; });
+        }, 1600);
+      } catch (e) { flash(e instanceof Error ? e.message : "Failed"); setStatus((s) => { const c = { ...s }; delete c[i.id]; return c; }); }
+    }, 700);
+  }
+
+  return (
+    <>
+      <div className="hint">Update the warehouse count for any item — just type the new number and it <b>saves automatically</b>. Each change is logged as an adjustment.</div>
+      <div className="toolbar">
+        <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items…" /></div>
+      </div>
+      <div className="panel">
+        <div className="tablewrap" style={{ maxHeight: "72vh" }}>
+          {rows.length === 0 ? <div className="empty">No items.</div> : (
+            <table>
+              <thead><tr><th>Item</th><th>Packaging</th><th className="num">In WH</th><th style={{ width: 80 }}></th></tr></thead>
+              <tbody>{rows.map((i) => (
+                <tr key={i.id}>
+                  <td className="strong">{i.name}<div className="sub">{[i.sku, i.company].filter(Boolean).join(" · ")}</div></td>
+                  <td className="sub">{i.packaging ?? "—"} {i.pack_size ?? ""}</td>
+                  <td className="num"><input className="qtyinput" type="number" min="0" value={valOf(i)} onChange={(e) => onChange(i, e.target.value)} /></td>
+                  <td className="sub" style={{ width: 80 }}>{status[i.id] === "saving" ? "Saving…" : status[i.id] === "saved" ? <span style={{ color: "var(--green)" }}>✓ Saved</span> : ""}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </>
   );
 }
