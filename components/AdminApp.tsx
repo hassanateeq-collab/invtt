@@ -44,7 +44,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const [batches, setBatches] = useState<Batch[]>([]);
   const [unread, setUnread] = useState<Record<string, number>>({});
   const [chat, setChat] = useState<{ id: string; ref: string; canPost: boolean; lockedReason?: string } | null>(null);
-  const openChat = (r: Requisition) => setChat({ id: r.id, ref: r.ref, canPost: false, lockedReason: "Read-only — only Preha and the requester can message." });
+  const openChat = (r: Requisition) => setChat({ id: r.id, ref: r.ref, canPost: r.status === "Pending", lockedReason: "This requisition is closed — messaging is read-only." });
   const [toast, setToast] = useState<string | null>(null);
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
