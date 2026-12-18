@@ -516,7 +516,7 @@ function ReceiveTab({ items, reports, vendors, locations, onChanged, flash }: {
     } catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
   }
 
-  const recent = reports.filter((r) => r.type === "Receipt").slice(0, 15);
+  const recent = reports.filter((r) => r.type === "Receipt");
   return (
     <>
       <div className="hint">Receive stock. Choose <b>Receive for</b> — the Main Warehouse, or a <b>branch</b> (for items bought directly for that branch). Pick the <b>company (vendor)</b>, add the items with quantity, invoice price and (where it matters) <b>MFG / EXP</b> dates, attach the <b>bill</b>, and submit. If the <b>unit price</b> you enter differs from the item&apos;s saved price, it updates that item&apos;s price (the change is logged in Reports). The receipt and bill are logged for Accounts to approve.</div>
@@ -587,8 +587,8 @@ function ReceiveTab({ items, reports, vendors, locations, onChanged, flash }: {
       </div>
 
       <div className="panel" style={{ marginTop: 14 }}>
-        <div className="ph"><h3>Recent receipts</h3><span className="sub2">Latest goods-in records</span></div>
-        <div className="tablewrap">
+        <div className="ph"><h3>Recent receipts</h3><span className="sub2">All goods-in records{recent.length ? ` · ${recent.length}` : ""}</span></div>
+        <div className="tablewrap" style={{ maxHeight: "62vh" }}>
           {recent.length === 0 ? <div className="empty">No receipts recorded yet.</div> : (
             <table>
               <thead><tr><th>Date</th><th>Item</th><th>To</th><th className="num">Qty × price</th><th className="num">Total</th><th>MFG</th><th>EXP</th><th>Company · GRN</th><th>Bill</th></tr></thead>
