@@ -633,10 +633,35 @@ function RequisitionsTab({ reqs, dispatches, items, unread, onChat, onChanged, f
     try { await requisitionReady(id); flash("Marked ready — branch notified on Slack"); await onChanged(); }
     catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
   }
+  const STATUS_TABS = ["All", "Pending", "Accepted", "Prepared", "Ready", "Collected", "Rejected"];
+  const [statusF, setStatusF] = useState("All");
+  const [branchF, setBranchF] = useState("All");
+  const branches = useMemo(() => Array.from(new Set(reqs.map((r) => r.branch))).sort(), [reqs]);
+  const counts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const r of reqs) if (branchF === "All" || r.branch === branchF) c[r.status] = (c[r.status] || 0) + 1;
+    c.All = Object.values(c).reduce((a, b) => a + b, 0);
+    return c;
+  }, [reqs, branchF]);
+  const shown = useMemo(() => reqs.filter((r) => (branchF === "All" || r.branch === branchF) && (statusF === "All" || r.status === statusF)), [reqs, statusF, branchF]);
   if (reqs.length === 0) return <div className="panel"><div className="empty">No requisitions yet.</div></div>;
   return (
     <>
-      {reqs.map((r) => {
+      <div className="toolbar" style={{ flexWrap: "wrap", gap: 8 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {STATUS_TABS.map((s) => (
+            <button key={s} className={`btn sm ${statusF === s ? "" : "sec"}`} onClick={() => setStatusF(s)}>
+              {s} ({counts[s] || 0})
+            </button>
+          ))}
+        </div>
+        <div className="spacer" />
+        <select value={branchF} onChange={(e) => setBranchF(e.target.value)} style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid var(--line)", fontWeight: 600 }}>
+          <option value="All">All branches</option>
+          {branches.map((b) => <option key={b} value={b}>{b}</option>)}
+        </select>
+      </div>
+      {shown.length === 0 ? <div className="panel"><div className="empty">No requisitions match this filter.</div></div> : shown.map((r) => {
         const d = dispFor(r.id);
         return (
           <div className="panel" key={r.id}>
