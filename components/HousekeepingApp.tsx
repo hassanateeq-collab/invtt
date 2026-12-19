@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, useCallback } from "react";
 import { Send, ClipboardList, Search, Boxes, Plus, Check, X, Camera } from "lucide-react";
 import type { Profile, Location, ItemWH, Requisition, Notification } from "@/lib/types";
 import { fetchLocations, fetchItemsWH, fetchRequisitions, requisitionCreate, signOut, fetchConfig, fetchNotifications, notificationsMarkSeen, housekeepingItemAdd, fileToBill, fetchItemImage } from "@/lib/api";
-import { num, money, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12, NotifBell, InstallApp, itemLineMeta } from "@/lib/ui";
+import { num, money, fmtDate, Modal, Badge, Toast, windowOpen, reqWindowText, localToday, ReqTimeline, NotifBell, InstallApp, itemLineMeta } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "order" | "requisitions" | "items";
@@ -99,7 +99,7 @@ function HkOrderTab({ branches, items, cfg, reqs, me, onChanged, flash }: {
   const reachedLimit = onePerDay && todaysReqCount >= reqLimit;
   const canOrder = orderWindow && !reachedLimit;
   const reason = reachedLimit ? `You've already placed today's order(s) for ${branch}. You can order for ${branch} again after ${resetLabel} (${tz}).`
-    : !orderWindow ? `Ordering opens ${fmt12(cfg.req_open, "11:00")}–${fmt12(cfg.req_close, "12:00")} (${tz}).` : "";
+    : !orderWindow ? reqWindowText(cfg) : "";
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
     return (s ? items.filter((i) => (i.name + " " + (i.category ?? "") + " " + (i.company ?? "")).toLowerCase().includes(s)) : items).slice(0, 120);

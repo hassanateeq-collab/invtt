@@ -8,7 +8,7 @@ import {
   fetchConfig, fetchBranchInventory, branchInventorySubmit,
   fetchNotifications, notificationsMarkSeen, fetchReqUnread,
 } from "@/lib/api";
-import { num, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12, NotifBell, InstallApp, itemLineMeta, ChatButton, ReqChat } from "@/lib/ui";
+import { num, fmtDate, Modal, Badge, Toast, windowOpen, reqWindowText, localToday, ReqTimeline, NotifBell, InstallApp, itemLineMeta, ChatButton, ReqChat } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 import { DNDocument } from "@/components/AdminApp";
 
@@ -73,7 +73,7 @@ export function BranchApp({ profile }: { profile: Profile }) {
     : (needInv && !submittedToday)
     ? "Submit today's inventory first, then you can place a requisition."
     : !orderWindow
-      ? `Ordering opens ${fmt12(cfg.req_open, "11:00")}–${fmt12(cfg.req_close, "12:00")} (${tz}).`
+      ? reqWindowText(cfg)
       : "";
   const groups: NavGroup[] = [
     { group: branch + " branch", items: [

@@ -62,12 +62,22 @@ export function fmt12(hhmm: string | undefined, fallback = "") {
 }
 // kind: 'req' | 'dispatch'
 export function windowOpen(cfg: Record<string, string>, kind: "req" | "dispatch") {
-  if (cfg.enforce_windows !== "true") return true;
+  const enf = cfg[`enforce_${kind}_window`] ?? cfg.enforce_windows;
+  if (enf !== "true") return true;
   const tz = cfg.timezone || "Asia/Karachi";
   const hm = localHM(tz);
   const open = kind === "req" ? cfg.req_open : cfg.dispatch_open;
   const close = kind === "req" ? cfg.req_close : cfg.dispatch_close;
-  return !!open && !!close && hm >= open && hm < close;
+  if (!open || !close) return true;
+  // open <= close: same-day window; open > close: overnight wrap-around
+  return open <= close ? (hm >= open && hm < close) : (hm >= open || hm < close);
+}
+// Human text for the ordering window (handles overnight wrap-around)
+export function reqWindowText(cfg: Record<string, string>) {
+  const tz = cfg.timezone || "Asia/Karachi";
+  const o = cfg.req_open, c = cfg.req_close;
+  if (o && c && o > c) return `Ordering is closed between ${fmt12(c)} and ${fmt12(o)} (${tz}).`;
+  return `Ordering is open ${fmt12(o, "11:00")}–${fmt12(c, "12:00")} (${tz}).`;
 }
 
 // Requisition lifecycle tracker — shown to everyone

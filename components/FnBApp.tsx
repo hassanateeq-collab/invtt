@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, useCallback, Fragment } from "react";
 import { Send, ClipboardList, Search, PackagePlus, Plus, Paperclip, X, Check, Coins, Boxes, Download, Trash2, ChevronRight, ChevronDown } from "lucide-react";
 import type { Profile, Location, Item, OrderItem, Requisition, BranchInventory, Notification, DtbCostRow, DtbCostDetail } from "@/lib/types";
 import { fetchLocations, fetchOrderItems, fetchRequisitions, requisitionCreate, signOut, fetchConfig, fetchBranchInventory, fetchNotifications, notificationsMarkSeen, fetchReqUnread, dtbItemAdd, dtbReceive, fileToBill, fetchDtbCosting, fetchDtbCostingDetail } from "@/lib/api";
-import { num, money, fmtDate, Modal, Badge, Toast, windowOpen, localToday, ReqTimeline, fmt12, NotifBell, InstallApp, itemLineMeta, ChatButton, ReqChat, csvDownload, cx } from "@/lib/ui";
+import { num, money, fmtDate, Modal, Badge, Toast, windowOpen, reqWindowText, localToday, ReqTimeline, NotifBell, InstallApp, itemLineMeta, ChatButton, ReqChat, csvDownload, cx } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
 type Tab = "order" | "requisitions" | "dtbitems" | "dtbreceive" | "dtbcost";
@@ -91,7 +91,7 @@ function OrderTab({ branches, items, cfg, inv, reqs, me, onChanged, flash }: {
   const canOrder = (!needInv || submitted) && orderWindow && !reachedLimit;
   const reason = reachedLimit ? `You've already placed today's order(s) for ${branch}. You can order for ${branch} again after ${resetLabel} (${tz}).`
     : (needInv && !submitted) ? `${branch} hasn't submitted today's inventory yet — ordering is blocked until they do.`
-    : !orderWindow ? `Ordering opens ${fmt12(cfg.req_open, "11:00")}–${fmt12(cfg.req_close, "12:00")} (${tz}).` : "";
+    : !orderWindow ? reqWindowText(cfg) : "";
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
     return (s ? items.filter((i) => (i.name + " " + (i.category ?? "") + " " + (i.company ?? "") + " " + (i.vendor ?? "")).toLowerCase().includes(s)) : items).slice(0, 120);

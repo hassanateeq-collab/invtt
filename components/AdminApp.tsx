@@ -1921,7 +1921,8 @@ function SchedulingPanel({ cfg, onChanged, flash }: { cfg: Record<string, string
     timezone: cfg.timezone ?? "Asia/Karachi",
     req_open: cfg.req_open ?? "11:00", req_close: cfg.req_close ?? "12:00",
     dispatch_open: cfg.dispatch_open ?? "13:00", dispatch_close: cfg.dispatch_close ?? "16:00",
-    enforce_windows: cfg.enforce_windows ?? "true", require_inventory: cfg.require_inventory ?? "true",
+    enforce_req_window: cfg.enforce_req_window ?? cfg.enforce_windows ?? "true",
+    enforce_dispatch_window: cfg.enforce_dispatch_window ?? "false", require_inventory: cfg.require_inventory ?? "true",
     one_req_per_day: cfg.one_req_per_day ?? "false", req_per_day_limit: cfg.req_per_day_limit ?? "1",
     req_reset_hour: cfg.req_reset_hour ?? "1",
   });
@@ -1931,7 +1932,8 @@ function SchedulingPanel({ cfg, onChanged, flash }: { cfg: Record<string, string
   useEffect(() => { if (dirty) return; setF({
     timezone: cfg.timezone ?? "Asia/Karachi", req_open: cfg.req_open ?? "11:00", req_close: cfg.req_close ?? "12:00",
     dispatch_open: cfg.dispatch_open ?? "13:00", dispatch_close: cfg.dispatch_close ?? "16:00",
-    enforce_windows: cfg.enforce_windows ?? "true", require_inventory: cfg.require_inventory ?? "true",
+    enforce_req_window: cfg.enforce_req_window ?? cfg.enforce_windows ?? "true",
+    enforce_dispatch_window: cfg.enforce_dispatch_window ?? "false", require_inventory: cfg.require_inventory ?? "true",
     one_req_per_day: cfg.one_req_per_day ?? "false", req_per_day_limit: cfg.req_per_day_limit ?? "1",
     req_reset_hour: cfg.req_reset_hour ?? "1",
   }); }, [cfg, dirty]);
@@ -1948,13 +1950,16 @@ function SchedulingPanel({ cfg, onChanged, flash }: { cfg: Record<string, string
       <div style={{ padding: 16 }}>
         <div className="row2">
           <div className="field"><label>Timezone</label><input value={f.timezone} onChange={(e) => set("timezone", e.target.value)} placeholder="Asia/Karachi" /></div>
-          <div className="field"><label>Enforce the time windows?</label>
-            <select value={f.enforce_windows} onChange={(e) => set("enforce_windows", e.target.value)}><option value="true">Yes — block outside the window</option><option value="false">No — allow anytime (testing)</option></select></div>
+          <div className="field"><label>Enforce the ordering window?</label>
+            <select value={f.enforce_req_window} onChange={(e) => set("enforce_req_window", e.target.value)}><option value="true">Yes — block outside the window</option><option value="false">No — allow anytime</option></select></div>
         </div>
         <div className="row2">
           <div className="field"><label>Requisitions open</label><input type="time" value={f.req_open} onChange={(e) => set("req_open", e.target.value)} /></div>
           <div className="field"><label>Requisitions close</label><input type="time" value={f.req_close} onChange={(e) => set("req_close", e.target.value)} /></div>
         </div>
+        <div className="sub" style={{ marginTop: -4, marginBottom: 10 }}>Set <b>open later than close</b> for an overnight window — e.g. open <b>19:00</b>, close <b>12:00</b> means ordering is open 7 PM → noon and <b>closed noon → 7 PM</b>.</div>
+        <div className="field"><label>Enforce the dispatch / collection window?</label>
+          <select value={f.enforce_dispatch_window} onChange={(e) => set("enforce_dispatch_window", e.target.value)}><option value="false">No — allow anytime</option><option value="true">Yes — block outside the window</option></select></div>
         <div className="row2">
           <div className="field"><label>Dispatch / collection open</label><input type="time" value={f.dispatch_open} onChange={(e) => set("dispatch_open", e.target.value)} /></div>
           <div className="field"><label>Dispatch / collection close</label><input type="time" value={f.dispatch_close} onChange={(e) => set("dispatch_close", e.target.value)} /></div>
@@ -1972,7 +1977,7 @@ function SchedulingPanel({ cfg, onChanged, flash }: { cfg: Record<string, string
             <input type="number" min="0" max="23" value={f.req_reset_hour} onChange={(e) => set("req_reset_hour", e.target.value)} disabled={f.one_req_per_day !== "true"} /></div>
           <div className="field"><label>&nbsp;</label><div className="sub" style={{ paddingTop: 9 }}>Count resets at <b>{resetLabel}</b> {f.timezone || "Asia/Karachi"} time.</div></div>
         </div>
-        <div className="sub" style={{ marginTop: -4, marginBottom: 10 }}>Counts per branch, whoever raises it (the branch manager or FnB). A rejected requisition doesn&apos;t use up the day. After a branch hits its limit it can order again at the next <b>{resetLabel}</b> — e.g. an order at 8:32 AM blocks the branch until {resetLabel} the next day.</div>
+        <div className="sub" style={{ marginTop: -4, marginBottom: 10 }}>Counts per branch, whoever raises it (the branch manager or FnB). A rejected requisition doesn&apos;t use up the day. After a branch hits its limit it can order again at the next <b>{resetLabel}</b> — e.g. with reset at {resetLabel}, an order before {resetLabel} blocks the branch until the next {resetLabel}.</div>
         <button className="btn" disabled={busy} onClick={save}><Check size={15} /> Save timings</button>
       </div>
     </div>
