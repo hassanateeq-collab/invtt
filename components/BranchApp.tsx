@@ -229,7 +229,7 @@ function RequestBuilder({ items, onClose, onSaved }: { items: OrderItem[]; onClo
       <div style={{ maxHeight: 320, overflow: "auto", border: "1px solid var(--line)", borderRadius: 8 }}>
         {rows.map((i) => (
           <div className="dnrow" key={i.id} style={{ padding: "8px 12px", opacity: i.available ? 1 : 0.6 }}>
-            <span>{i.name}<div className="sub">{i.packaging ?? ""} {i.pack_size ?? ""}</div></span>
+            <span>{i.name}<div className="sub">{i.packaging ?? ""} {i.pack_size ?? ""} · In warehouse: {num(i.wh_qty)}</div></span>
             {i.available
               ? <input className="qtyinput" type="number" min="0" value={qtys[i.id] ?? ""} onChange={(e) => setQtys((s) => ({ ...s, [i.id]: e.target.value }))} placeholder="qty" />
               : <Badge tone="red">Out of stock</Badge>}

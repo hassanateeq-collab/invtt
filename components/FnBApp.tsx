@@ -118,13 +118,14 @@ function OrderTab({ branches, items, cfg, inv, reqs, me, onChanged, flash }: {
         <div className="tablewrap" style={{ maxHeight: "68vh" }}>
           {rows.length === 0 ? <div className="empty">No items.</div> : (
             <table>
-              <thead><tr><th>Item</th><th>Company</th><th>Category</th><th>Packaging</th><th className="num">Order qty</th></tr></thead>
+              <thead><tr><th>Item</th><th>Company</th><th>Category</th><th>Packaging</th><th className="num">In warehouse</th><th className="num">Order qty</th></tr></thead>
               <tbody>{rows.map((i) => (
                 <tr key={i.id} style={{ opacity: i.available ? 1 : 0.6 }}>
                   <td className="strong">{i.name}<div className="sub">{i.sku}</div></td>
                   <td className="sub">{[i.company, i.vendor].filter(Boolean).join(" · ") || "—"}</td>
                   <td className="sub">{i.category ?? "—"}</td>
                   <td className="sub">{i.packaging ?? "—"} {i.pack_size ?? ""}</td>
+                  <td className="num">{i.wh_qty > 0 ? num(i.wh_qty) : <span className="sub">0</span>}</td>
                   <td className="num">{i.available
                     ? <input className="qtyinput" type="number" min="0" value={qtys[i.id] ?? ""} onChange={(e) => setQtys((s) => ({ ...s, [i.id]: e.target.value }))} placeholder="0" />
                     : <Badge tone="red">Out of stock</Badge>}</td>
