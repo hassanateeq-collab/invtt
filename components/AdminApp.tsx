@@ -7,20 +7,20 @@ import {
 import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow, Batch, BatchAlloc, DtbCostRow, DtbCostDetail } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
-  fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, requisitionAdminEdit, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail, fetchReqMsgCounts,
+  fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, requisitionAdminEdit, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail, fetchBranchConsumption, fetchReqMsgCounts,
   dtbItemAdd, dtbReceive, fetchDtbCosting, fetchDtbCostingDetail,
   itemUpsert, itemDelete, itemsImport, stockAdjust, receiveBatch, fileToBill, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
   fetchBatches, batchAdd, batchDelete, fetchItemImage,
 } from "@/lib/api";
 import { money, num, fmtDate, fmtYMD, expiryStatus, Modal, Badge, Toast, csvDownload, parseCsv, ReqTimeline, localToday, NotifBell, cx, BillViewer, InstallApp, itemLineMeta, ChatButton, ReqChat } from "@/lib/ui";
-import type { Notification, PurchaseOrder, CostingRow, CostingDetail, BranchSpendRow, BranchSpendDetail } from "@/lib/types";
+import type { Notification, PurchaseOrder, CostingRow, CostingDetail, BranchSpendRow, BranchSpendDetail, BranchConsumptionRow } from "@/lib/types";
 import { Shell, type NavGroup } from "@/components/Shell";
 
-type Tab = "dashboard" | "warehouse" | "whdaily" | "fifo" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "benchmark" | "purchase" | "costing" | "dtbitems" | "dtbreceive" | "dtbcost" | "users" | "vendors" | "settings";
+type Tab = "dashboard" | "warehouse" | "whdaily" | "fifo" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "consumption" | "benchmark" | "purchase" | "costing" | "dtbitems" | "dtbreceive" | "dtbcost" | "users" | "vendors" | "settings";
 const TITLES: Record<Tab, string> = {
   dashboard: "Dashboard", warehouse: "Warehouse stock", whdaily: "Warehouse daily inventory", fifo: "FIFO · dated stock & expiry", receive: "Receive stock", reports: "Reports",
-  requisitions: "Requisitions", branches: "Branch stock", dispatches: "Dispatches", usage: "Branch usage report",
+  requisitions: "Requisitions", branches: "Branch stock", dispatches: "Dispatches", usage: "Branch usage report", consumption: "Branch consumption · items & cost",
   benchmark: "Benchmark · monthly needs", purchase: "Purchase order", costing: "Costing · per-item spend",
   dtbitems: "DTB items", dtbreceive: "Receive DTB stock", dtbcost: "DTB usage & cost",
   users: "Users", vendors: "Vendors", settings: "Settings · Categories & Packaging",
@@ -92,6 +92,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       { key: "branches", label: "Branch stock", icon: <Building2 size={18} /> },
       { key: "dispatches", label: "Dispatches", icon: <Truck size={18} />, count: requested },
       { key: "usage", label: "Usage", icon: <TrendingUp size={18} /> },
+      { key: "consumption", label: "Consumption", icon: <Coins size={18} /> },
     ] },
     { group: "Settings", items: [
       { key: "users", label: "Users", icon: <Users size={18} /> },
@@ -120,6 +121,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
       {tab === "dispatches" && <DispatchesTab dispatches={dispatches} reqs={reqs} onChanged={refresh} flash={flash} />}
       {tab === "usage" && <UsageTab usage={usage} locations={locations} />}
+      {tab === "consumption" && <BranchConsumptionTab />}
       {tab === "benchmark" && <BenchmarkTab items={items} benchmarks={benchmarks} onChanged={refresh} flash={flash} />}
       {tab === "purchase" && <PurchaseTab rows={purchase} items={items} vendors={vendors} pos={pos} onChanged={refresh} flash={flash} />}
       {tab === "costing" && <CostingTab canDelete />}
@@ -2450,6 +2452,121 @@ function DtbCostTab() {
                                 <td className="num strong">{money(d.total)}</td>
                                 <td className="sub">{d.supplier || "—"}</td>
                                 <td className="sub">{d.ref || "—"}</td>
+                              </tr>
+                            ))}</tbody>
+                          </table>
+                        )}
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ===== Branch consumption — branches as rows, items (qty + price) below ====
+function BranchConsumptionTab() {
+  const TZ = "Asia/Karachi";
+  const daysAgo = (n: number) => { try { return new Date(Date.now() - n * 86400000).toLocaleDateString("en-CA", { timeZone: TZ }); } catch { return new Date(Date.now() - n * 86400000).toISOString().slice(0, 10); } };
+  type Preset = "all" | "7" | "30" | "90" | "custom";
+  const [preset, setPreset] = useState<Preset>("30");
+  const [from, setFrom] = useState<string>(daysAgo(30));
+  const [to, setTo] = useState<string>(localToday(TZ));
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState<BranchConsumptionRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [open, setOpen] = useState<string | null>(null);
+  const [items, setItems] = useState<Record<string, BranchSpendRow[]>>({});
+
+  function applyPreset(p: Preset) {
+    setPreset(p); setOpen(null);
+    const today = localToday(TZ);
+    if (p === "all") { setFrom(""); setTo(""); }
+    else if (p !== "custom") { setFrom(daysAgo(Number(p))); setTo(today); }
+  }
+  const load = useCallback(async () => {
+    setLoading(true); setOpen(null); setItems({});
+    try { setRows(await fetchBranchConsumption(from || null, to || null)); } catch { /* ignore */ } finally { setLoading(false); }
+  }, [from, to]);
+  useEffect(() => { load(); }, [load]);
+
+  async function toggle(branch: string) {
+    if (open === branch) { setOpen(null); return; }
+    setOpen(branch);
+    if (!items[branch]) { try { const d = await fetchBranchSpend(branch, from || null, to || null); setItems((s) => ({ ...s, [branch]: d })); } catch { setItems((s) => ({ ...s, [branch]: [] })); } }
+  }
+  const shown = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return s ? rows.filter((r) => (r.branch_name + " " + r.branch).toLowerCase().includes(s)) : rows;
+  }, [rows, q]);
+  const grandSpent = shown.reduce((s, r) => s + Number(r.total_spent || 0), 0);
+  const rangeLabel = (!from && !to) ? "all time" : `${from || "start"} → ${to || "today"}`;
+  const presets: { v: Preset; label: string }[] = [
+    { v: "7", label: "Last 7 days" }, { v: "30", label: "Last 30 days" }, { v: "90", label: "Last 90 days" }, { v: "all", label: "All time" }, { v: "custom", label: "Custom" },
+  ];
+  function exportCsv() {
+    const out: (string | number | null)[][] = [["Branch", "Item SKU", "Item", "Category", "Qty consumed", "Avg unit price", "Total cost"]];
+    shown.forEach((b) => {
+      const its = items[b.branch];
+      if (its && its.length) its.forEach((i) => out.push([b.branch_name, i.sku, i.name, i.category, i.total_qty, i.total_qty ? i.total_spent / i.total_qty : 0, i.total_spent]));
+      else out.push([b.branch_name, "", "(expand to load items)", "", b.total_qty, "", b.total_spent]);
+    });
+    csvDownload(`branch-consumption-${from || "all"}_to_${to || "all"}.csv`, out);
+  }
+
+  return (
+    <>
+      <div className="hint">What each <b>branch</b> consumed over a date range — stock dispatched to it plus direct-to-branch purchases. Click a branch to see the items with <b>quantity</b> and <b>price</b>.</div>
+      <div className="toolbar">
+        <div className="segbtns">{presets.map((p) => <button key={p.v} className={cx("segbtn", preset === p.v && "on")} onClick={() => applyPreset(p.v)}>{p.label}</button>)}</div>
+      </div>
+      {preset === "custom" && (
+        <div className="toolbar">
+          <div className="field" style={{ margin: 0 }}><label>From</label><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
+          <div className="field" style={{ margin: 0 }}><label>To</label><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+        </div>
+      )}
+      <div className="toolbar">
+        <div className="search"><Search size={14} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a branch…" /></div>
+        <div className="spacer" />
+        <div className="wh-pill"><span className="d" /> {money(grandSpent)} total · {rangeLabel}</div>
+        <button className="btn sec" onClick={exportCsv}><Download size={14} /> CSV</button>
+      </div>
+      <div className="panel">
+        <div className="ph"><h3>Consumption by branch</h3><span className="sub2">{shown.length} branches</span></div>
+        <div className="tablewrap" style={{ maxHeight: "66vh" }}>
+          {loading ? <div className="empty">Loading…</div> : shown.length === 0 ? <div className="empty">No consumption in this period.</div> : (
+            <table>
+              <thead><tr><th style={{ width: 30 }}></th><th>Branch</th><th className="num">Items</th><th className="num">Total qty</th><th className="num">Total cost</th><th>Last activity</th></tr></thead>
+              <tbody>{shown.map((b) => (
+                <Fragment key={b.branch}>
+                  <tr onClick={() => toggle(b.branch)} style={{ cursor: "pointer", background: open === b.branch ? "var(--line2)" : undefined }}>
+                    <td>{open === b.branch ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</td>
+                    <td className="strong">{b.branch_name}<div className="sub">{b.branch}</div></td>
+                    <td className="num">{num(b.items)}</td>
+                    <td className="num">{num(b.total_qty)}</td>
+                    <td className="num strong">{money(b.total_spent)}</td>
+                    <td className="sub">{b.last_ts ? fmtDate(b.last_ts) : "—"}</td>
+                  </tr>
+                  {open === b.branch && (
+                    <tr>
+                      <td colSpan={6} style={{ padding: 0, background: "var(--bg)" }}>
+                        {!items[b.branch] ? <div className="empty">Loading…</div> : items[b.branch].length === 0 ? <div className="empty">No items in this period.</div> : (
+                          <table style={{ margin: 0 }}>
+                            <thead><tr><th>Item</th><th>Category</th><th className="num">Qty consumed</th><th className="num">Avg unit price</th><th className="num">Total cost</th><th>Last</th></tr></thead>
+                            <tbody>{items[b.branch].map((i) => (
+                              <tr key={i.item_id}>
+                                <td className="strong">{i.name}<div className="sub">{i.sku}</div></td>
+                                <td className="sub">{i.category ?? "—"}</td>
+                                <td className="num">{num(i.total_qty)}</td>
+                                <td className="num">{money(i.total_qty ? i.total_spent / i.total_qty : 0)}</td>
+                                <td className="num strong">{money(i.total_spent)}</td>
+                                <td className="sub">{i.last_ts ? fmtDate(i.last_ts) : "—"}</td>
                               </tr>
                             ))}</tbody>
                           </table>

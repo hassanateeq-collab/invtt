@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, OrderItem, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, ReqMessage, Batch, DtbCostRow, DtbCostDetail } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, OrderItem, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, BranchConsumptionRow, ReqMessage, Batch, DtbCostRow, DtbCostDetail } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -302,6 +302,9 @@ export async function fetchBranchSpend(branch: string, from: string | null, to: 
 }
 export async function fetchBranchSpendDetail(branch: string, itemId: string, from: string | null, to: string | null): Promise<BranchSpendDetail[]> {
   return rpc<BranchSpendDetail[]>("branch_spend_detail", { p_branch: branch, p_item: itemId, p_from: from, p_to: to });
+}
+export async function fetchBranchConsumption(from: string | null, to: string | null): Promise<BranchConsumptionRow[]> {
+  return rpc<BranchConsumptionRow[]>("branch_consumption", { p_from: from, p_to: to });
 }
 
 export async function fetchPurchaseOrders(): Promise<PurchaseOrder[]> {

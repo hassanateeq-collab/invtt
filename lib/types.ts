@@ -337,6 +337,15 @@ export interface BranchSpendDetail {
   value: number | null;
 }
 
+export interface BranchConsumptionRow {
+  branch: string;
+  branch_name: string;
+  items: number;
+  total_qty: number;
+  total_spent: number;
+  last_ts: string | null;
+}
+
 export interface DtbCostRow {
   item_id: string;
   sku: string;
