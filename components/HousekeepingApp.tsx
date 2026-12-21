@@ -142,7 +142,7 @@ function HkOrderTab({ branches, items, cfg, reqs, me, onChanged, flash }: {
                   <td className="sub">{i.company ?? "—"}</td>
                   <td className="sub">{i.category ?? "—"}</td>
                   <td className="sub">{i.packaging ?? "—"} {i.pack_size ?? ""}</td>
-                  <td className="num">{i.wh_qty > 0 ? num(i.wh_qty) : <span className="sub">0</span>}</td>
+                  <td className="num">{i.wh_qty > 0 ? <>{num(i.wh_qty)} <span className="sub">{i.packaging ?? ""}</span></> : <span className="sub">0</span>}</td>
                   <td className="num"><input className="qtyinput" type="number" min="0" value={qtys[i.id] ?? ""} onChange={(e) => setQtys((s) => ({ ...s, [i.id]: e.target.value }))} placeholder="0" /></td>
                 </tr>
               ))}</tbody>
