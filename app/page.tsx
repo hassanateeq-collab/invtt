@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import { fetchProfile, signOut } from "@/lib/api";
 import type { Profile } from "@/lib/types";
@@ -18,13 +18,29 @@ export default function Page() {
   const [signedIn, setSignedIn] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const profileRef = useRef<Profile | null>(null);
+  const loadingRef = useRef(false);
+
+  // Resilient profile load: retries a few times so a single network blip or a
+  // token mid-refresh doesn't strand a real user on the "no access" screen.
+  const loadProfile = useCallback(async () => {
+    if (loadingRef.current) return;
+    loadingRef.current = true; setLoading(true);
+    let lastErr: string | null = null;
+    for (let i = 0; i < 4; i++) {
+      try {
+        const p = await fetchProfile();
+        if (p) { profileRef.current = p; setProfile(p); setErr(null); setLoading(false); loadingRef.current = false; return; }
+        lastErr = "No supply-portal access yet.";
+      } catch (e) { lastErr = e instanceof Error ? e.message : "Could not load profile"; }
+      await new Promise((r) => setTimeout(r, 700 * (i + 1)));
+    }
+    setErr(lastErr ?? "Could not load profile"); setLoading(false); loadingRef.current = false;
+  }, []);
 
   useEffect(() => {
     let mounted = true;
-    async function loadProfile() {
-      try { const p = await fetchProfile(); if (mounted) { setProfile(p); setErr(null); } }
-      catch (e) { if (mounted) setErr(e instanceof Error ? e.message : "Could not load profile"); }
-    }
     // Initial check
     supabase.auth.getSession().then(async ({ data }) => {
       if (!mounted) return;
@@ -35,27 +51,41 @@ export default function Page() {
     // React to auth changes WITHOUT flipping to the login screen on token refreshes.
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
-      if (event === "SIGNED_OUT") { setSignedIn(false); setProfile(null); setReady(true); return; }
+      if (event === "SIGNED_OUT") { profileRef.current = null; setSignedIn(false); setProfile(null); setReady(true); return; }
       if (session) {
-        setSignedIn(true);
-        // only (re)load the profile on a genuine sign-in, not on every token refresh
-        if (event === "SIGNED_IN" || event === "INITIAL_SESSION") loadProfile();
-        setReady(true);
+        setSignedIn(true); setReady(true);
+        // Always reload on a genuine sign-in; on refresh / initial session only if we don't already have a profile.
+        if (event === "SIGNED_IN") loadProfile();
+        else if (!profileRef.current) loadProfile();
       }
     });
-    return () => { mounted = false; sub.subscription.unsubscribe(); };
-  }, []);
+    // Recover when a backgrounded tab/PWA comes back: re-fetch the profile if it's missing.
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      supabase.auth.getSession().then(({ data }) => {
+        if (!mounted) return;
+        if (data.session) { setSignedIn(true); if (!profileRef.current) loadProfile(); }
+      });
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { mounted = false; sub.subscription.unsubscribe(); document.removeEventListener("visibilitychange", onVisible); };
+  }, [loadProfile]);
 
   if (!ready) return <div className="login"><div className="sub">Loading…</div></div>;
   if (!signedIn) return <Login />;
+
+  if (loading && !profile) return <div className="login"><div className="sub">Loading…</div></div>;
 
   if (err || !profile) {
     return (
       <div className="login">
         <div className="card" style={{ textAlign: "center" }}>
           <p className="strong" style={{ marginBottom: 6 }}>{err ?? "No supply-portal access yet."}</p>
-          <p className="sub" style={{ marginBottom: 16 }}>Ask an admin to add your profile, or sign in with a supply account.</p>
-          <button className="btn sec" onClick={() => signOut()}>Sign out</button>
+          <p className="sub" style={{ marginBottom: 16 }}>This can be a temporary connection problem. Try again, or ask an admin if it keeps happening.</p>
+          <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+            <button className="btn" disabled={loading} onClick={() => loadProfile()}>{loading ? "Trying…" : "Try again"}</button>
+            <button className="btn sec" onClick={() => signOut()}>Sign out</button>
+          </div>
         </div>
       </div>
     );

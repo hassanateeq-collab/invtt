@@ -9,9 +9,13 @@ async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Prom
 
 // ---- Auth / profile --------------------------------------------------------
 export async function fetchProfile(): Promise<Profile | null> {
-  const { data: u } = await supabase.auth.getUser();
-  if (!u.user) return null;
-  const { data, error } = await supabase.from("profiles").select("*").eq("id", u.user.id).maybeSingle();
+  // Use the locally-stored session (no network round-trip to /auth/v1/user, which
+  // can transiently fail and look like "no account"). Fall back to getUser only
+  // if the session has no user id yet.
+  let uid = (await supabase.auth.getSession()).data.session?.user?.id;
+  if (!uid) uid = (await supabase.auth.getUser()).data.user?.id;
+  if (!uid) return null;
+  const { data, error } = await supabase.from("profiles").select("*").eq("id", uid).maybeSingle();
   if (error) throw new Error(error.message);
   return data as Profile | null;
 }
