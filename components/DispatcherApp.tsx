@@ -87,11 +87,11 @@ export function DispatcherApp({ profile }: { profile: Profile }) {
                     <b>{num(l.qty)}</b>
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-                    {picks.map((p, i) => p.short ? (
-                      <Badge key={i} tone="red">⚠ {num(p.qty)} not in dated stock</Badge>
-                    ) : (
-                      <Badge key={i} tone={expiryStatus(p.exp).tone}>Pull {num(p.qty)} · {p.exp ? `EXP ${fmtYMD(p.exp)}` : p.mfg ? `MFG ${fmtYMD(p.mfg)}` : "undated"}</Badge>
-                    ))}
+                    {picks.some((p) => !p.short)
+                      ? picks.filter((p) => !p.short).map((p, i) => (
+                          <Badge key={i} tone={expiryStatus(p.exp).tone}>Pull {num(p.qty)} · {p.exp ? `EXP ${fmtYMD(p.exp)}` : p.mfg ? `MFG ${fmtYMD(p.mfg)}` : "undated"}</Badge>
+                        ))
+                      : <Badge tone="indigo">Pull {num(l.qty)}</Badge>}
                   </div>
                 </div>
               );
