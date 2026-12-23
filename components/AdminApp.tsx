@@ -644,7 +644,7 @@ function RequisitionsTab({ reqs, dispatches, items, unread, onChat, onChanged, f
   const dispFor = (reqId: string) => dispatches.find((d) => d.requisition_id === reqId) ?? null;
   async function markReady(id: string) {
     setBusy(true);
-    try { await requisitionReady(id); flash("Marked ready — branch notified on Slack"); await onChanged(); }
+    try { await requisitionReady(id); flash("Stock pulled from warehouse & dispatched to the branch"); await onChanged(); }
     catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
   }
   const STATUS_TABS = ["All", "Pending", "Accepted", "Prepared", "Ready", "Collected", "Rejected"];
@@ -698,14 +698,14 @@ function RequisitionsTab({ reqs, dispatches, items, unread, onChat, onChanged, f
               {r.status === "Pending" && <div className="sub" style={{ marginTop: 10 }}>⏳ Awaiting approval from Preha (Approver).</div>}
               {r.status === "Accepted" && (
                 <div style={{ marginTop: 10 }}>
-                  <div className="sub">🧰 Approved — waiting for the dispatcher (Rizwan) to align the stock.</div>
-                  <button className="btn sec" style={{ marginTop: 10 }} disabled={busy} onClick={() => markReady(r.id)}><PackageCheck size={15} /> Mark ready anyway (skip dispatcher)</button>
+                  <div className="sub">🧰 Approved — waiting for the dispatcher (Rizwan) to align the stock. Marking ready pulls the stock from the warehouse and dispatches it.</div>
+                  <button className="btn sec" style={{ marginTop: 10 }} disabled={busy} onClick={() => markReady(r.id)}><PackageCheck size={15} /> Ready & dispatch now (skip dispatcher)</button>
                 </div>
               )}
               {r.status === "Prepared" && (
                 <div style={{ marginTop: 10 }}>
-                  <div className="sub">✅ Stock aligned{r.prepared_by ? ` by ${r.prepared_by}` : ""} — confirm to release it for collection.</div>
-                  <button className="btn" style={{ marginTop: 10 }} disabled={busy} onClick={() => markReady(r.id)}><PackageCheck size={15} /> Confirm done — ready for collection</button>
+                  <div className="sub">✅ Stock aligned{r.prepared_by ? ` by ${r.prepared_by}` : ""} — confirm to pull the stock from the warehouse and dispatch it to the branch.</div>
+                  <button className="btn" style={{ marginTop: 10 }} disabled={busy} onClick={() => markReady(r.id)}><PackageCheck size={15} /> Confirm done — pull stock & dispatch</button>
                 </div>
               )}
               {r.status === "Ready" && <div className="sub" style={{ marginTop: 10 }}>📦 Ready — waiting for {r.branch} to collect.</div>}
