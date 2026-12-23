@@ -68,7 +68,7 @@ export function ReceiverApp({ profile }: { profile: Profile }) {
             <div style={{ padding: "12px 18px" }}>
               {r.requisition_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}{itemLineMeta(l.items) && <div className="sub">{itemLineMeta(l.items)}</div>}</span><b>{num(l.qty)}</b></div>)}
               {r.note && <div className="hint" style={{ marginTop: 10, borderLeftColor: "var(--indigo, #6366f1)" }}>📝 Note / missing items: {r.note}</div>}
-              <button className="btn" style={{ marginTop: 12 }} onClick={() => setCheckout(r)}><PackageCheck size={15} /> Check items & check out</button>
+              <button className="btn" style={{ marginTop: 12 }} onClick={() => setCheckout(r)}><PackageCheck size={15} /> Confirm collection</button>
             </div>
           </div>
         ))
@@ -94,14 +94,14 @@ function CheckoutModal({ req, who, onClose, onSaved }: { req: Requisition; who: 
     const lines = rows.filter((r) => r.checked && Number(r.qty) > 0).map((r) => ({ item_id: r.item_id, qty: Number(r.qty) }));
     if (!lines.length) return;
     setBusy(true);
-    try { const dn = await receiverCheckout(req.id, who, lines, remarks.trim() || null); onSaved(`Checked out — dispatch ${dn} on its way`); }
+    try { await receiverCheckout(req.id, who, lines, remarks.trim() || null); onSaved(`Confirmed — ${req.ref} collected by ${who}`); }
     catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
   }
   return (
-    <Modal title={`Check out — ${req.ref}`} onClose={onClose} wide
+    <Modal title={`Confirm collection — ${req.ref}`} onClose={onClose} wide
       footer={<><button className="btn sec" onClick={onClose}>Cancel</button>
-        <button className="btn" disabled={busy || !any} onClick={save}><Check size={15} /> Check out & dispatch</button></>}>
-      <div className="sub">Checking out as <b>{who}</b>. Tick the items you&apos;re taking and adjust quantities if short. Checking out subtracts the stock and sends the order to {req.branch}.</div>
+        <button className="btn" disabled={busy || !any} onClick={save}><Check size={15} /> Confirm collected</button></>}>
+      <div className="sub">Confirming as <b>{who}</b>. Tick the items you collected. This only records that the items were picked up — it does <b>not</b> change any stock (the warehouse stock was already pulled when Admin marked the order Ready).</div>
       <div style={{ border: "1px solid var(--line)", borderRadius: 8, overflow: "hidden" }}>
         {rows.map((r, i) => (
           <div key={r.item_id} className="dnrow" style={{ padding: "9px 12px", opacity: r.checked ? 1 : .5 }}>
