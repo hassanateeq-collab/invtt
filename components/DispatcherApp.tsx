@@ -118,7 +118,7 @@ function WhStockTab({ items, flash }: { items: ItemWH[]; flash: (m: string) => v
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
     const list = s ? items.filter((i) => (i.name + " " + i.sku + " " + (i.company ?? "")).toLowerCase().includes(s)) : items.slice();
-    return list.filter((i) => !i.is_dtb).sort((a, b) => a.name.localeCompare(b.name));
+    return list.sort((a, b) => a.name.localeCompare(b.name));
   }, [items, q]);
   const valOf = (i: ItemWH) => vals[i.id] ?? String(i.wh_qty);
 
