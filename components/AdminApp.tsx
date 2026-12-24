@@ -111,7 +111,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       whoName={profile.full_name ?? "Admin"} whoSub={profile.email ?? "Administrator"} onSignOut={() => signOut()}
       title={TITLES[tab]}
       topRight={<><div className="spacer-top" /><InstallApp />{bell}<div className="wh-pill"><span className="d" /> Main Warehouse</div></>}>
-      {tab === "dashboard" && <Dashboard items={items} reqs={reqs} dispatches={dispatches} />}
+      {tab === "dashboard" && <Dashboard items={items} reqs={reqs} dispatches={dispatches} reports={reports} profile={profile} />}
       {tab === "warehouse" && <WarehouseTab items={items} options={options} onChanged={refresh} flash={flash} />}
       {tab === "whdaily" && <WhDailyTab flash={flash} tz={cfg.timezone || "Asia/Karachi"} />}
       {tab === "fifo" && <FifoTab batches={batches} items={items} onChanged={refresh} flash={flash} />}
@@ -144,18 +144,138 @@ function batchText(alloc: BatchAlloc[] | null | undefined): string {
   return alloc.map((a) => `${a.exp ? "EXP " + fmtYMD(a.exp) : a.mfg ? "MFG " + fmtYMD(a.mfg) : "undated"} ×${num(a.qty)}`).join(", ");
 }
 
-function Dashboard({ items, reqs, dispatches }: { items: ItemWH[]; reqs: Requisition[]; dispatches: Dispatch[] }) {
+const RCV_RANGES: { key: string; label: string; days: number | "month" | "all" }[] = [
+  { key: "today", label: "Today", days: 0 },
+  { key: "7", label: "Last 7 days", days: 7 },
+  { key: "30", label: "Last 30 days", days: 30 },
+  { key: "month", label: "This month", days: "month" },
+  { key: "all", label: "All time", days: "all" },
+];
+function rangeStart(days: number | "month" | "all"): Date | null {
+  if (days === "all") return null;
+  const d = new Date();
+  if (days === "month") { d.setDate(1); d.setHours(0, 0, 0, 0); return d; }
+  if (days === 0) { d.setHours(0, 0, 0, 0); return d; }
+  d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - days); return d;
+}
+
+function Dashboard({ items, reqs, dispatches, reports, profile }: { items: ItemWH[]; reqs: Requisition[]; dispatches: Dispatch[]; reports: ReportRow[]; profile: Profile }) {
+  const TZ = "Asia/Karachi";
   const whValue = items.reduce((s, i) => s + i.wh_value, 0);
+  const [rcvKey, setRcvKey] = useState("30");
+  const [reportDate, setReportDate] = useState(localToday(TZ));
+
+  const rcv = useMemo(() => {
+    const r = RCV_RANGES.find((x) => x.key === rcvKey)!;
+    const start = rangeStart(r.days);
+    const rows = reports.filter((x) => x.type === "Receipt" && (x.location ?? "WH") === "WH" && (!start || new Date(x.ts) >= start));
+    const total = rows.reduce((s, x) => s + (x.total ?? 0), 0);
+    const grns = new Set(rows.map((x) => x.ref).filter(Boolean));
+    return { total, lines: rows.length, grns: grns.size };
+  }, [reports, rcvKey]);
+
   const tiles = [
     ["Warehouse stock value", money(whValue)],
     ["Items to order", String(items.filter((i) => i.low).length)],
     ["Pending requisitions", String(reqs.filter((r) => r.status === "Pending").length)],
     ["Dispatches in transit", String(dispatches.filter((d) => d.status === "In transit").length)],
   ];
+
+  function printDayReport() {
+    const day = reportDate; // YYYY-MM-DD (local)
+    const sameDay = (ts: string | null | undefined) => !!ts && new Date(ts).toLocaleDateString("en-CA", { timeZone: TZ }) === day;
+    const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+    const rs = (n: number) => "Rs " + Math.round(n).toLocaleString();
+
+    const receipts = reports.filter((r) => r.type === "Receipt" && (r.location ?? "WH") === "WH" && sameDay(r.ts));
+    const rcvTotal = receipts.reduce((s, r) => s + (r.total ?? 0), 0);
+    const disp = dispatches.filter((d) => sameDay(d.dispatched_at ?? d.created_at));
+    const rqs = reqs.filter((r) => sameDay(r.created_at) || sameDay(r.decided_at) || sameDay(r.ready_at) || sameDay(r.collected_at));
+    const inv = [...items].sort((a, b) => a.name.localeCompare(b.name));
+    const oos = inv.filter((i) => i.wh_qty <= 0);
+    const invValue = inv.reduce((s, i) => s + i.wh_value, 0);
+
+    const rcvRows = receipts.length
+      ? receipts.map((r) => `<tr><td>${esc(r.ref)}</td><td>${esc(r.items?.name)}</td><td class="n">${num(r.qty ?? 0)}</td><td class="n">${r.unit_price != null ? rs(r.unit_price) : "—"}</td><td class="n">${r.total != null ? rs(r.total) : "—"}</td><td>${esc(r.vendor || r.supplier || "—")}</td><td>${esc(r.by_user || "—")}</td></tr>`).join("")
+      : `<tr><td colspan="7" class="empty">No warehouse receivings on this day.</td></tr>`;
+    const dispRows = disp.length
+      ? disp.map((d) => `<tr><td>${esc(d.dn || d.ref)}</td><td>${esc(d.to_branch)}</td><td>${d.dispatch_lines.map((l) => `${esc(l.items?.name)} × ${num(l.qty)}`).join("<br>") || "—"}</td><td>${esc(d.received_by || "—")}</td><td>${esc(d.status)}</td></tr>`).join("")
+      : `<tr><td colspan="5" class="empty">No dispatches on this day.</td></tr>`;
+    const rqRows = rqs.length
+      ? rqs.map((r) => `<tr><td>${esc(r.ref)}</td><td>${esc(r.branch)}</td><td>${esc(r.raised_by || "—")}</td><td>${esc(r.decided_by || "—")}</td><td>${esc(r.prepared_by || "—")}</td><td>${esc(r.ready_by || "—")}</td><td>${esc(r.status)}</td></tr>`).join("")
+      : `<tr><td colspan="7" class="empty">No requisition activity on this day.</td></tr>`;
+    const invRows = inv.map((i) => `<tr><td>${esc(i.name)}</td><td>${esc(i.sku)}</td><td class="n">${num(i.wh_qty)} ${esc(i.packaging || "")}</td><td class="n">${rs(i.wh_value)}</td></tr>`).join("");
+    const oosRows = oos.length
+      ? oos.map((i) => `<tr><td>${esc(i.name)}</td><td>${esc(i.sku)}</td><td>${esc(i.company || "—")}</td></tr>`).join("")
+      : `<tr><td colspan="3" class="empty">Nothing out of stock.</td></tr>`;
+
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Daily report ${esc(day)}</title>
+<style>
+*{box-sizing:border-box} body{font:13px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#111;margin:28px}
+h1{font-size:20px;margin:0 0 2px} h2{font-size:14px;margin:22px 0 8px;border-bottom:2px solid #111;padding-bottom:4px}
+.meta{color:#555;font-size:12px;margin-bottom:6px}
+table{width:100%;border-collapse:collapse;margin-top:6px} th,td{border:1px solid #ccc;padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#f3f4f6;font-size:11px;text-transform:uppercase;letter-spacing:.03em} td.n,th.n{text-align:right;white-space:nowrap}
+.empty{color:#888;text-align:center;font-style:italic} tfoot td{font-weight:700;background:#fafafa}
+.sum{display:flex;gap:26px;margin:10px 0 2px;flex-wrap:wrap} .sum div{font-size:12px;color:#555} .sum b{display:block;font-size:17px;color:#111}
+@media print{body{margin:12mm} h2{page-break-after:avoid} tr{page-break-inside:avoid}}
+</style></head><body>
+<h1>Daily Warehouse Report</h1>
+<div class="meta">${esc(day)} · Main Warehouse · generated by ${esc(profile.full_name || "Admin")} on ${esc(new Date().toLocaleString())}</div>
+<div class="sum">
+  <div>Warehouse receiving (day)<b>${rs(rcvTotal)}</b></div>
+  <div>Receiving lines<b>${receipts.length}</b></div>
+  <div>Dispatches<b>${disp.length}</b></div>
+  <div>Requisition activity<b>${rqs.length}</b></div>
+  <div>Inventory value (now)<b>${rs(invValue)}</b></div>
+  <div>Out of stock<b>${oos.length}</b></div>
+</div>
+<h2>Warehouse receivings &amp; expenses</h2>
+<table><thead><tr><th>GRN</th><th>Item</th><th class="n">Qty</th><th class="n">Unit price</th><th class="n">Total</th><th>Vendor</th><th>Received by</th></tr></thead>
+<tbody>${rcvRows}</tbody><tfoot><tr><td colspan="4">Total received</td><td class="n">${rs(rcvTotal)}</td><td colspan="2"></td></tr></tfoot></table>
+<h2>Dispatches</h2>
+<table><thead><tr><th>DN</th><th>Branch</th><th>Items</th><th>Collected / received by</th><th>Status</th></tr></thead><tbody>${dispRows}</tbody></table>
+<h2>Requisitions</h2>
+<table><thead><tr><th>Ref</th><th>Branch</th><th>Requester</th><th>Approved by</th><th>Dispatcher</th><th>Readied by (admin)</th><th>Status</th></tr></thead><tbody>${rqRows}</tbody></table>
+<h2>Warehouse inventory (as of now)</h2>
+<table><thead><tr><th>Item</th><th>SKU</th><th class="n">In warehouse</th><th class="n">Value</th></tr></thead>
+<tbody>${invRows}</tbody><tfoot><tr><td colspan="3">Total inventory value</td><td class="n">${rs(invValue)}</td></tr></tfoot></table>
+<h2>Out of stock</h2>
+<table><thead><tr><th>Item</th><th>SKU</th><th>Supplier / brand</th></tr></thead><tbody>${oosRows}</tbody></table>
+<script>window.onload=function(){setTimeout(function(){window.print()},250)}</script>
+</body></html>`;
+
+    const w = window.open("", "_blank");
+    if (!w) { alert("Please allow pop-ups to print the report."); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+  }
+
   return (
     <>
       <div className="kpis">
         {tiles.map(([l, v]) => <div className="kpi" key={l}><div className="lab">{l}</div><div className="val">{v}</div></div>)}
+        <div className="kpi">
+          <div className="lab" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <span>Warehouse receiving</span>
+            <select value={rcvKey} onChange={(e) => setRcvKey(e.target.value)}
+              style={{ fontSize: 11, padding: "2px 6px", borderRadius: 6, border: "1px solid var(--line)", fontWeight: 600 }}>
+              {RCV_RANGES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
+            </select>
+          </div>
+          <div className="val">{money(rcv.total)}</div>
+          <div className="sub">{rcv.lines} lines · {rcv.grns} receipts</div>
+        </div>
+      </div>
+      <div className="panel" style={{ marginBottom: 14 }}>
+        <div className="ph" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+          <h3>Daily report</h3>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <input type="date" value={reportDate} max={localToday(TZ)} onChange={(e) => setReportDate(e.target.value)}
+              style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid var(--line)", fontWeight: 600 }} />
+            <button className="btn" onClick={printDayReport}><FileText size={15} /> Print day report</button>
+          </div>
+        </div>
+        <div style={{ padding: "12px 18px" }} className="sub">Prints everything for the chosen day — warehouse receivings &amp; expenses, dispatches, requisitions (requester, approver, dispatcher, admin), plus current warehouse inventory and out-of-stock items.</div>
       </div>
       <div className="grid2">
         <div className="panel">

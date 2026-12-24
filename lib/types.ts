@@ -241,6 +241,7 @@ export interface Requisition {
   reject_reason: string | null;
   created_at: string;
   decided_at: string | null;
+  decided_by: string | null;
   prepared_at: string | null;
   prepared_by: string | null;
   ready_at: string | null;
