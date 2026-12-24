@@ -171,7 +171,8 @@ function Dashboard({ items, reqs, dispatches, reports, profile }: { items: ItemW
   const TZ = "Asia/Karachi";
   const whValue = items.reduce((s, i) => s + i.wh_value, 0);
   const [rcvKey, setRcvKey] = useState("30");
-  const [reportDate, setReportDate] = useState(localToday(TZ));
+  const [rFrom, setRFrom] = useState(localToday(TZ));
+  const [rTo, setRTo] = useState(localToday(TZ));
 
   const rcv = useMemo(() => {
     const r = RCV_RANGES.find((x) => x.key === rcvKey)!;
@@ -190,22 +191,24 @@ function Dashboard({ items, reqs, dispatches, reports, profile }: { items: ItemW
   ];
 
   function printDayReport() {
-    const day = reportDate; // YYYY-MM-DD (local)
-    const sameDay = (ts: string | null | undefined) => !!ts && new Date(ts).toLocaleDateString("en-CA", { timeZone: TZ }) === day;
+    const from = rFrom <= rTo ? rFrom : rTo;
+    const to = rFrom <= rTo ? rTo : rFrom;
+    const label = from === to ? from : `${from} → ${to}`;
+    const inRange = (ts: string | null | undefined) => { if (!ts) return false; const d = new Date(ts).toLocaleDateString("en-CA", { timeZone: TZ }); return d >= from && d <= to; };
     const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
     const rs = (n: number) => "Rs " + Math.round(n).toLocaleString();
 
-    const receipts = reports.filter((r) => r.type === "Receipt" && (r.location ?? "WH") === "WH" && sameDay(r.ts));
+    const receipts = reports.filter((r) => r.type === "Receipt" && (r.location ?? "WH") === "WH" && inRange(r.ts));
     const rcvTotal = receipts.reduce((s, r) => s + (r.total ?? 0), 0);
-    const disp = dispatches.filter((d) => sameDay(d.dispatched_at ?? d.created_at));
-    const rqs = reqs.filter((r) => sameDay(r.created_at) || sameDay(r.decided_at) || sameDay(r.ready_at) || sameDay(r.collected_at));
+    const disp = dispatches.filter((d) => inRange(d.dispatched_at ?? d.created_at));
+    const rqs = reqs.filter((r) => inRange(r.created_at) || inRange(r.decided_at) || inRange(r.ready_at) || inRange(r.collected_at));
     const inv = [...items].sort((a, b) => a.name.localeCompare(b.name));
     const oos = inv.filter((i) => i.wh_qty <= 0);
     const invValue = inv.reduce((s, i) => s + i.wh_value, 0);
 
     const rcvRows = receipts.length
       ? receipts.map((r) => `<tr><td>${esc(r.ref)}</td><td>${esc(r.items?.name)}</td><td class="n">${num(r.qty ?? 0)}</td><td class="n">${r.unit_price != null ? rs(r.unit_price) : "—"}</td><td class="n">${r.total != null ? rs(r.total) : "—"}</td><td>${esc(r.vendor || r.supplier || "—")}</td><td>${esc(r.by_user || "—")}</td></tr>`).join("")
-      : `<tr><td colspan="7" class="empty">No warehouse receivings on this day.</td></tr>`;
+      : `<tr><td colspan="7" class="empty">No warehouse receivings in this range.</td></tr>`;
     const priceMap = new Map(items.map((i) => [i.id, i.unit_price ?? 0]));
     const dispBranches = [...new Set(disp.map((d) => d.to_branch))].sort();
     let dispTotal = 0;
@@ -223,16 +226,16 @@ function Dashboard({ items, reqs, dispatches, reports, profile }: { items: ItemW
           const heads = ds.map((d) => `${esc(d.dn || d.ref)} (${esc(d.received_by || "—")}, ${esc(d.status)})`).join("; ");
           return `<tr class="grp"><td colspan="5">${esc(br)} · ${heads}</td></tr>${lines}<tr class="sub"><td colspan="4">${esc(br)} subtotal</td><td class="n">${rs(brTotal)}</td></tr>`;
         }).join("")
-      : `<tr><td colspan="5" class="empty">No dispatches on this day.</td></tr>`;
+      : `<tr><td colspan="5" class="empty">No dispatches in this range.</td></tr>`;
     const rqRows = rqs.length
       ? rqs.map((r) => `<tr><td>${esc(r.ref)}</td><td>${esc(r.branch)}</td><td>${esc(r.raised_by || "—")}</td><td>${esc(r.decided_by || "—")}</td><td>${esc(r.prepared_by || "—")}</td><td>${esc(r.ready_by || "—")}</td><td>${esc(r.status)}</td></tr>`).join("")
-      : `<tr><td colspan="7" class="empty">No requisition activity on this day.</td></tr>`;
+      : `<tr><td colspan="7" class="empty">No requisition activity in this range.</td></tr>`;
     const invRows = inv.map((i) => `<tr><td>${esc(i.name)}</td><td>${esc(i.sku)}</td><td class="n">${num(i.wh_qty)} ${esc(i.packaging || "")}</td><td class="n">${rs(i.wh_value)}</td></tr>`).join("");
     const oosRows = oos.length
       ? oos.map((i) => `<tr><td>${esc(i.name)}</td><td>${esc(i.sku)}</td><td>${esc(i.company || "—")}</td></tr>`).join("")
       : `<tr><td colspan="3" class="empty">Nothing out of stock.</td></tr>`;
 
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Daily report ${esc(day)}</title>
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Report ${esc(label)}</title>
 <style>
 *{box-sizing:border-box} body{font:13px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#111;margin:28px}
 h1{font-size:20px;margin:0 0 2px} h2{font-size:14px;margin:22px 0 8px;border-bottom:2px solid #111;padding-bottom:4px}
@@ -244,10 +247,10 @@ tr.grp td{background:#eef2ff;font-weight:700} tr.sub td{background:#fafafa;font-
 .sum{display:flex;gap:26px;margin:10px 0 2px;flex-wrap:wrap} .sum div{font-size:12px;color:#555} .sum b{display:block;font-size:17px;color:#111}
 @media print{body{margin:12mm} h2{page-break-after:avoid} tr{page-break-inside:avoid}}
 </style></head><body>
-<h1>Daily Warehouse Report</h1>
-<div class="meta">${esc(day)} · Main Warehouse · generated by ${esc(profile.full_name || "Admin")} on ${esc(new Date().toLocaleString())}</div>
+<h1>Warehouse Report</h1>
+<div class="meta">${esc(label)} · Main Warehouse · generated by ${esc(profile.full_name || "Admin")} on ${esc(new Date().toLocaleString())}</div>
 <div class="sum">
-  <div>Warehouse receiving (day)<b>${rs(rcvTotal)}</b></div>
+  <div>Warehouse receiving<b>${rs(rcvTotal)}</b></div>
   <div>Receiving lines<b>${receipts.length}</b></div>
   <div>Dispatches<b>${disp.length}</b></div>
   <div>Requisition activity<b>${rqs.length}</b></div>
@@ -293,14 +296,18 @@ tr.grp td{background:#eef2ff;font-weight:700} tr.sub td{background:#fafafa;font-
       </div>
       <div className="panel" style={{ marginBottom: 14 }}>
         <div className="ph" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-          <h3>Daily report</h3>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <input type="date" value={reportDate} max={localToday(TZ)} onChange={(e) => setReportDate(e.target.value)}
+          <h3>Report</h3>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span className="sub">From</span>
+            <input type="date" value={rFrom} max={localToday(TZ)} onChange={(e) => setRFrom(e.target.value)}
               style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid var(--line)", fontWeight: 600 }} />
-            <button className="btn" onClick={printDayReport}><FileText size={15} /> Print day report</button>
+            <span className="sub">to</span>
+            <input type="date" value={rTo} max={localToday(TZ)} onChange={(e) => setRTo(e.target.value)}
+              style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid var(--line)", fontWeight: 600 }} />
+            <button className="btn" onClick={printDayReport}><FileText size={15} /> Print report</button>
           </div>
         </div>
-        <div style={{ padding: "12px 18px" }} className="sub">Prints everything for the chosen day — warehouse receivings &amp; expenses, dispatches, requisitions (requester, approver, dispatcher, admin), plus current warehouse inventory and out-of-stock items.</div>
+        <div style={{ padding: "12px 18px" }} className="sub">Prints everything for the chosen day or date range — warehouse receivings &amp; expenses, branch-wise dispatches with prices, requisitions (requester, approver, dispatcher, admin), plus current warehouse inventory and out-of-stock items. Leave both dates the same for a single day.</div>
       </div>
       <div className="grid2">
         <div className="panel">
