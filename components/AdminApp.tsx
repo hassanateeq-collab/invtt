@@ -796,6 +796,42 @@ function RequisitionsTab({ reqs, dispatches, items, unread, onChat, onChanged, f
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState<Requisition | null>(null);
   const dispFor = (reqId: string) => dispatches.find((d) => d.requisition_id === reqId) ?? null;
+  function printReq(r: Requisition, d: Dispatch | null) {
+    const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+    const rowsHtml = r.requisition_lines.length
+      ? r.requisition_lines.map((l) => `<tr><td>${esc(l.items?.name)}</td><td>${esc([l.items?.company, [l.items?.packaging, l.items?.pack_size].filter(Boolean).join(" ")].filter(Boolean).join(" · "))}</td><td class="n">${num(l.qty)}</td></tr>`).join("")
+      : `<tr><td colspan="3" class="empty">No items — note only.</td></tr>`;
+    const info = (lab: string, val: string | null | undefined) => val ? `<div class="kv"><span>${esc(lab)}</span><b>${esc(val)}</b></div>` : "";
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(r.ref)}</title>
+<style>
+*{box-sizing:border-box} body{font:13px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#111;margin:28px}
+h1{font-size:22px;margin:0 0 2px} .meta{color:#555;font-size:12px;margin-bottom:14px}
+.grid{display:flex;flex-wrap:wrap;gap:10px 28px;margin-bottom:16px} .kv span{display:block;font-size:11px;color:#777;text-transform:uppercase;letter-spacing:.03em} .kv b{font-size:14px}
+table{width:100%;border-collapse:collapse;margin-top:6px} th,td{border:1px solid #ccc;padding:7px 10px;text-align:left;vertical-align:top}
+th{background:#f3f4f6;font-size:11px;text-transform:uppercase;letter-spacing:.03em} td.n,th.n{text-align:right;white-space:nowrap}
+.empty{color:#888;text-align:center;font-style:italic} .note{margin-top:14px;border:1px solid #ccc;border-left:3px solid #6366f1;border-radius:6px;padding:10px 12px;font-size:12.5px}
+@media print{body{margin:14mm}}
+</style></head><body>
+<h1>Requisition ${esc(r.ref)}</h1>
+<div class="meta">${esc(r.branch)} · raised by ${esc(r.raised_by || "—")} · ${esc(new Date(r.created_at).toLocaleString())} · Status: ${esc(r.status)}</div>
+<div class="grid">
+  ${info("Branch", r.branch)}
+  ${info("Requester", r.raised_by)}
+  ${info("Approved by", r.decided_by)}
+  ${info("Aligned by (dispatcher)", r.prepared_by)}
+  ${info("Readied by (admin)", r.ready_by)}
+  ${info("Collected / received by", d?.received_by)}
+  ${info("DN", d?.dn)}
+</div>
+<table><thead><tr><th>Item</th><th>Details</th><th class="n">Qty</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+${r.note ? `<div class="note"><b>Note / missing items:</b> ${esc(r.note)}</div>` : ""}
+${r.status === "Rejected" && r.reject_reason ? `<div class="note" style="border-left-color:#dc2626"><b>Rejected:</b> ${esc(r.reject_reason)}</div>` : ""}
+<script>window.onload=function(){setTimeout(function(){window.print()},200)}</script>
+</body></html>`;
+    const w = window.open("", "_blank");
+    if (!w) { alert("Please allow pop-ups to print."); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+  }
   async function markReady(id: string) {
     setBusy(true);
     try { await requisitionReady(id); flash("Stock pulled from warehouse & dispatched to the branch"); await onChanged(); }
@@ -838,6 +874,7 @@ function RequisitionsTab({ reqs, dispatches, items, unread, onChat, onChanged, f
                 <h3>{r.ref}</h3><span className="sub2">{r.branch} · {r.raised_by} · {fmtDate(r.created_at)}</span>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <button className="btn sm sec" title="Print this request" onClick={() => printReq(r, d)}><Printer size={13} /> Print</button>
                 {r.status !== "Collected" && r.status !== "Rejected" && <button className="btn sm sec" title="Add items / edit note" onClick={() => setEdit(r)}><Pencil size={13} /> Edit</button>}
                 <ChatButton n={unread[r.id] || 0} onClick={() => onChat(r)} /><Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge>
               </div>
