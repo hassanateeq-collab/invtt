@@ -267,6 +267,13 @@ export async function fetchConfig(): Promise<Record<string, string>> {
   return m;
 }
 export const configSet = (key: string, value: string) => rpc<void>("config_set", { p_key: key, p_value: value });
+// Warehouse open/close — visible to all roles, toggled by admin.
+export async function fetchWarehouseOpen(): Promise<boolean> {
+  const { data, error } = await supabase.from("config").select("value").eq("key", "warehouse_open").maybeSingle();
+  if (error) throw new Error(error.message);
+  return ((data as { value: string } | null)?.value ?? "true") !== "false";
+}
+export const warehouseSetOpen = (open: boolean) => rpc<void>("config_set", { p_key: "warehouse_open", p_value: open ? "true" : "false" });
 export const branchInventorySubmit = (lines: { item_id: string; qty: number }[], note: string | null = null) =>
   rpc<string>("branch_inventory_submit", { p_lines: lines, p_note: note });
 export async function fetchWhLedger(from: string, to: string): Promise<WhLedgerRow[]> {

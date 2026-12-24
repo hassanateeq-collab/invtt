@@ -1,7 +1,10 @@
 "use client";
 import { LogOut, PanelLeft, ChevronDown, Menu } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import { cx } from "@/lib/ui";
+import { fetchWarehouseOpen } from "@/lib/api";
+
+const WH_CLOSED_MSG = "⚠ Warehouse is closed — your order will proceed tomorrow after 1 PM.";
 
 export interface NavItem { key: string; label: string; icon: ReactNode; count?: number; warn?: boolean; }
 export interface NavGroup { group: string; items: NavItem[]; }
@@ -20,6 +23,14 @@ export function Shell({ brandSub, groups, active, onNav, whoName, whoSub, onSign
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [whOpen, setWhOpen] = useState<boolean | null>(null);
+  useEffect(() => {
+    let on = true;
+    const load = () => fetchWarehouseOpen().then((v) => { if (on) setWhOpen(v); }).catch(() => {});
+    load();
+    const t = setInterval(load, 8000);
+    return () => { on = false; clearInterval(t); };
+  }, []);
   const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({});
   const toggleGroup = (g: string) => setClosedGroups((s) => ({ ...s, [g]: !s[g] }));
   const initials = whoName.split(" ").map((s) => s[0]).join("").slice(0, 2).toUpperCase() || "U";
@@ -64,11 +75,19 @@ export function Shell({ brandSub, groups, active, onNav, whoName, whoSub, onSign
         <div className="topbar">
           <button className="mobnav" onClick={() => setMobileOpen(true)} aria-label="Open menu"><Menu size={20} /></button>
           <h1>{title}</h1>
+          {whOpen !== null && (
+            <span className={cx("whpellet", whOpen ? "open" : "closed")} title={whOpen ? "Warehouse is open" : "Warehouse is closed"}>
+              <span className="whdot" />{whOpen ? "Open" : "Closed"}
+            </span>
+          )}
           {topRight}
           <button className="topLogout" onClick={onSignOut} title="Sign out">
             <LogOut size={15} /><span>Sign out</span>
           </button>
         </div>
+        {whOpen === false && (
+          <div className="whbar" role="status"><div className="whbar-track"><span>{WH_CLOSED_MSG}</span><span>{WH_CLOSED_MSG}</span></div></div>
+        )}
         <div className="content">{children}</div>
       </div>
     </div>

@@ -243,3 +243,17 @@ td.act{text-align:right;white-space:nowrap;}
 @media(max-width:400px){
   .kpis{grid-template-columns:1fr;}
 }
+
+/* Warehouse open/close status */
+.whpellet{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;border-radius:999px;padding:4px 11px;flex:none;}
+.whpellet .whdot{width:8px;height:8px;border-radius:50%;}
+.whpellet.open{color:var(--green);background:var(--green-bg);}
+.whpellet.open .whdot{background:var(--green);box-shadow:0 0 0 3px color-mix(in srgb,var(--green) 22%,transparent);animation:whpulse 1.8s ease-in-out infinite;}
+.whpellet.closed{color:#b91c1c;background:#fde8e8;}
+.whpellet.closed .whdot{background:#b91c1c;}
+@keyframes whpulse{0%,100%{opacity:1}50%{opacity:.3}}
+.whbar{overflow:hidden;background:#b91c1c;color:#fff;position:sticky;top:60px;z-index:9;}
+.whbar-track{display:flex;width:max-content;animation:whmarquee 22s linear infinite;}
+.whbar-track span{white-space:nowrap;font-weight:700;font-size:13px;padding:7px 48px;}
+@keyframes whmarquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media (prefers-reduced-motion: reduce){.whbar-track{animation-duration:60s}.whpellet.open .whdot{animation:none}}

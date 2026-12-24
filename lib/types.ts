@@ -148,6 +148,7 @@ export interface Item {
   name: string;
   company: string | null;
   vendor: string | null;
+  market: string | null;
   category: string | null;
   packaging: string | null;
   pack_size: string | null;

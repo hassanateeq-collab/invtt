@@ -1,12 +1,12 @@
 "use client";
 import { useEffect, useMemo, useState, useCallback, useRef, Fragment } from "react";
 import {
-  LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users,
+  LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users, Power,
   Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart, BellRing, PackageCheck, Coins, ChevronDown, ChevronRight, Paperclip, ExternalLink, CalendarClock, Boxes,
 } from "lucide-react";
 import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow, Batch, BatchAlloc, DtbCostRow, DtbCostDetail } from "@/lib/types";
 import {
-  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
+  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, warehouseSetOpen, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
   fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, requisitionAdminEdit, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail, fetchBranchConsumption, fetchReqMsgCounts,
   dtbItemAdd, dtbReceive, fetchDtbCosting, fetchDtbCostingDetail,
   itemUpsert, itemDelete, itemsImport, stockAdjust, receiveBatch, fileToBill, dispatchCreate, dispatchSend, signOut,
@@ -68,6 +68,14 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const toOrder = purchase.length;
   const expiryAlerts = batches.filter((b) => b.qty_remaining > 0 && b.exp_date && (expiryStatus(b.exp_date).days ?? 99) <= 30).length;
   const dtbItems = useMemo(() => items.filter((i) => i.is_dtb), [items]);
+  const whOpen = (cfg.warehouse_open ?? "true") !== "false";
+  async function toggleWarehouse() {
+    try {
+      await warehouseSetOpen(!whOpen);
+      flash(whOpen ? "Warehouse closed — everyone is notified" : "Warehouse opened");
+      await refresh();
+    } catch (e) { alert(e instanceof Error ? e.message : "Failed"); }
+  }
   const groups: NavGroup[] = [
     { group: "Overview", items: [{ key: "dashboard", label: "Dashboard", icon: <LayoutDashboard size={18} /> }] },
     { group: "Warehouse", items: [
@@ -110,7 +118,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
     <Shell brandSub="Admin · Warehouse" groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? "Admin"} whoSub={profile.email ?? "Administrator"} onSignOut={() => signOut()}
       title={TITLES[tab]}
-      topRight={<><div className="spacer-top" /><InstallApp />{bell}<div className="wh-pill"><span className="d" /> Main Warehouse</div></>}>
+      topRight={<><div className="spacer-top" /><button className="btn sec" onClick={toggleWarehouse} title={whOpen ? "Close the warehouse — notify everyone" : "Open the warehouse"} style={{ fontWeight: 700, borderColor: whOpen ? "#b91c1c" : "var(--green)", color: whOpen ? "#b91c1c" : "var(--green)" }}><Power size={15} /> {whOpen ? "Close warehouse" : "Open warehouse"}</button><InstallApp />{bell}<div className="wh-pill"><span className="d" /> Main Warehouse</div></>}>
       {tab === "dashboard" && <Dashboard items={items} reqs={reqs} dispatches={dispatches} reports={reports} profile={profile} />}
       {tab === "warehouse" && <WarehouseTab items={items} options={options} onChanged={refresh} flash={flash} />}
       {tab === "whdaily" && <WhDailyTab flash={flash} tz={cfg.timezone || "Asia/Karachi"} />}
@@ -385,17 +393,18 @@ function WarehouseTab({ items, options, onChanged, flash }: { items: ItemWH[]; o
         <div className="tablewrap">
           <table>
             <thead><tr>
-              <th>Photo</th><th>SKU</th><th>Item</th><th>Category</th><th>Packaging</th><th className="num">Unit price</th>
+              <th>Photo</th><th>SKU</th><th>Item</th><th>Category</th><th>Market</th><th>Packaging</th><th className="num">Unit price</th>
               <th className="num">In WH</th><th className="num">Value</th><th>Status</th><th className="num">Actions</th>
             </tr></thead>
             <tbody>
-              {rows.length === 0 ? <tr><td colSpan={10}><div className="empty">No items.</div></td></tr> :
+              {rows.length === 0 ? <tr><td colSpan={11}><div className="empty">No items.</div></td></tr> :
                 rows.map((i) => (
                   <tr key={i.id}>
                     <td>{i.has_image ? <ItemPhoto id={i.id} /> : <span className="sub">—</span>}</td>
                     <td className="mono sub">{i.sku}</td>
                     <td className="strong">{i.name}{i.company ? <div className="sub">{i.company}</div> : null}</td>
                     <td className="sub">{i.category ?? "—"}</td>
+                    <td className="sub">{i.market ?? "—"}</td>
                     <td className="sub">{i.packaging ?? "—"} {i.pack_size ?? ""}</td>
                     <td className="num">{money(i.unit_price)}</td>
                     <td className="num">{i.is_dtb ? <span className="sub">—</span> : <span className={"stockcell" + (i.low ? " low" : i.wh_qty === 0 ? " zero" : "")}>{num(i.wh_qty)}</span>}</td>
@@ -528,7 +537,7 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
   const cats = options.filter((o) => o.kind === "category").map((o) => o.value);
   const pkgs = options.filter((o) => o.kind === "packaging").map((o) => o.value);
   const [f, setF] = useState({
-    name: item?.name ?? "", company: item?.company ?? "", vendor: item?.vendor ?? "", category: item?.category ?? "",
+    name: item?.name ?? "", company: item?.company ?? "", vendor: item?.vendor ?? "", market: item?.market ?? "", category: item?.category ?? "",
     packaging: item?.packaging ?? "", pack_size: item?.pack_size ?? "", unit_price: String(item?.unit_price ?? ""),
     wh_qty: String(item?.wh_qty ?? ""),
   });
@@ -552,7 +561,7 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
   async function save() {
     setBusy(true);
     try {
-      const payload: Record<string, unknown> = { id: item?.id, name: f.name.trim(), company: f.company.trim() || null, vendor: f.vendor.trim() || null, category: f.category.trim() || null,
+      const payload: Record<string, unknown> = { id: item?.id, name: f.name.trim(), company: f.company.trim() || null, vendor: f.vendor.trim() || null, market: f.market.trim() || null, category: f.category.trim() || null,
         packaging: f.packaging.trim() || null, pack_size: f.pack_size.trim() || null, unit_price: Number(f.unit_price) || 0,
         is_dtb: isDtb, is_housekeeping: isHk, wh_qty: f.wh_qty === "" ? null : Number(f.wh_qty) || 0 };
       if (photoTouched) { payload.image_b64 = photo?.b64 ?? ""; payload.image_mime = photo?.mime ?? ""; }
@@ -568,6 +577,7 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
         <div className="field"><label>Company / brand</label><input value={f.company} onChange={(e) => set("company", e.target.value)} /></div>
         <div className="field"><label>Vendor / supplier</label><input value={f.vendor} onChange={(e) => set("vendor", e.target.value)} placeholder="Supplier name" /></div>
       </div>
+      <div className="field"><label>Market</label><input value={f.market} onChange={(e) => set("market", e.target.value)} placeholder="Market / shop where it's bought" /></div>
       <div className="row2">
         <div className="field"><label>Category</label>
           <input list="opt-categories" value={f.category} onChange={(e) => set("category", e.target.value)} placeholder="Pick or type…" />
