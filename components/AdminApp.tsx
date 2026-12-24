@@ -198,8 +198,23 @@ function Dashboard({ items, reqs, dispatches, reports, profile }: { items: ItemW
     const rcvRows = receipts.length
       ? receipts.map((r) => `<tr><td>${esc(r.ref)}</td><td>${esc(r.items?.name)}</td><td class="n">${num(r.qty ?? 0)}</td><td class="n">${r.unit_price != null ? rs(r.unit_price) : "—"}</td><td class="n">${r.total != null ? rs(r.total) : "—"}</td><td>${esc(r.vendor || r.supplier || "—")}</td><td>${esc(r.by_user || "—")}</td></tr>`).join("")
       : `<tr><td colspan="7" class="empty">No warehouse receivings on this day.</td></tr>`;
-    const dispRows = disp.length
-      ? disp.map((d) => `<tr><td>${esc(d.dn || d.ref)}</td><td>${esc(d.to_branch)}</td><td>${d.dispatch_lines.map((l) => `${esc(l.items?.name)} × ${num(l.qty)}`).join("<br>") || "—"}</td><td>${esc(d.received_by || "—")}</td><td>${esc(d.status)}</td></tr>`).join("")
+    const priceMap = new Map(items.map((i) => [i.id, i.unit_price ?? 0]));
+    const dispBranches = [...new Set(disp.map((d) => d.to_branch))].sort();
+    let dispTotal = 0;
+    const dispRows = dispBranches.length
+      ? dispBranches.map((br) => {
+          const ds = disp.filter((d) => d.to_branch === br);
+          let brTotal = 0;
+          const lines = ds.flatMap((d) => d.dispatch_lines.map((l) => {
+            const price = priceMap.get(l.item_id) ?? 0;
+            const val = price * l.qty;
+            brTotal += val;
+            return `<tr><td>${esc(d.dn || d.ref)}</td><td>${esc(l.items?.name)}</td><td class="n">${num(l.qty)}</td><td class="n">${rs(price)}</td><td class="n">${rs(val)}</td></tr>`;
+          })).join("");
+          dispTotal += brTotal;
+          const heads = ds.map((d) => `${esc(d.dn || d.ref)} (${esc(d.received_by || "—")}, ${esc(d.status)})`).join("; ");
+          return `<tr class="grp"><td colspan="5">${esc(br)} · ${heads}</td></tr>${lines}<tr class="sub"><td colspan="4">${esc(br)} subtotal</td><td class="n">${rs(brTotal)}</td></tr>`;
+        }).join("")
       : `<tr><td colspan="5" class="empty">No dispatches on this day.</td></tr>`;
     const rqRows = rqs.length
       ? rqs.map((r) => `<tr><td>${esc(r.ref)}</td><td>${esc(r.branch)}</td><td>${esc(r.raised_by || "—")}</td><td>${esc(r.decided_by || "—")}</td><td>${esc(r.prepared_by || "—")}</td><td>${esc(r.ready_by || "—")}</td><td>${esc(r.status)}</td></tr>`).join("")
@@ -217,6 +232,7 @@ h1{font-size:20px;margin:0 0 2px} h2{font-size:14px;margin:22px 0 8px;border-bot
 table{width:100%;border-collapse:collapse;margin-top:6px} th,td{border:1px solid #ccc;padding:6px 8px;text-align:left;vertical-align:top}
 th{background:#f3f4f6;font-size:11px;text-transform:uppercase;letter-spacing:.03em} td.n,th.n{text-align:right;white-space:nowrap}
 .empty{color:#888;text-align:center;font-style:italic} tfoot td{font-weight:700;background:#fafafa}
+tr.grp td{background:#eef2ff;font-weight:700} tr.sub td{background:#fafafa;font-weight:700}
 .sum{display:flex;gap:26px;margin:10px 0 2px;flex-wrap:wrap} .sum div{font-size:12px;color:#555} .sum b{display:block;font-size:17px;color:#111}
 @media print{body{margin:12mm} h2{page-break-after:avoid} tr{page-break-inside:avoid}}
 </style></head><body>
@@ -233,8 +249,9 @@ th{background:#f3f4f6;font-size:11px;text-transform:uppercase;letter-spacing:.03
 <h2>Warehouse receivings &amp; expenses</h2>
 <table><thead><tr><th>GRN</th><th>Item</th><th class="n">Qty</th><th class="n">Unit price</th><th class="n">Total</th><th>Vendor</th><th>Received by</th></tr></thead>
 <tbody>${rcvRows}</tbody><tfoot><tr><td colspan="4">Total received</td><td class="n">${rs(rcvTotal)}</td><td colspan="2"></td></tr></tfoot></table>
-<h2>Dispatches</h2>
-<table><thead><tr><th>DN</th><th>Branch</th><th>Items</th><th>Collected / received by</th><th>Status</th></tr></thead><tbody>${dispRows}</tbody></table>
+<h2>Branch-wise dispatch</h2>
+<table><thead><tr><th>DN</th><th>Item</th><th class="n">Qty</th><th class="n">Unit price</th><th class="n">Value</th></tr></thead>
+<tbody>${dispRows}</tbody><tfoot><tr><td colspan="4">Total dispatched (value)</td><td class="n">${rs(dispTotal)}</td></tr></tfoot></table>
 <h2>Requisitions</h2>
 <table><thead><tr><th>Ref</th><th>Branch</th><th>Requester</th><th>Approved by</th><th>Dispatcher</th><th>Readied by (admin)</th><th>Status</th></tr></thead><tbody>${rqRows}</tbody></table>
 <h2>Warehouse inventory (as of now)</h2>
