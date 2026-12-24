@@ -89,9 +89,14 @@ function OrderTab({ branches, items, cfg, inv, reqs, me, onChanged, flash }: {
   }, [items, q]);
   const picked = Object.values(qtys).filter((v) => Number(v) > 0).length;
   const availMap = useMemo(() => new Map(items.map((i) => [i.id, i.available])), [items]);
+  const whMap = useMemo(() => new Map(items.map((i) => [i.id, i.wh_qty])), [items]);
+  const overNames = useMemo(() => Object.entries(qtys)
+    .filter(([id, v]) => (Number(v) || 0) > (whMap.get(id) ?? 0) && availMap.get(id) !== false)
+    .map(([id]) => items.find((x) => x.id === id)?.name ?? "").filter(Boolean), [qtys, whMap, availMap, items]);
+  const anyOver = overNames.length > 0;
   async function send() {
     const lines = Object.entries(qtys).map(([item_id, v]) => ({ item_id, qty: Number(v) || 0 })).filter((l) => l.qty > 0 && availMap.get(l.item_id) !== false);
-    if (!branch || !canOrder || !noteOk) return;
+    if (!branch || !canOrder || !noteOk || anyOver) return;
     setBusy(true);
     try {
       const ref = await requisitionCreate(lines, note.trim(), branch);
@@ -112,8 +117,9 @@ function OrderTab({ branches, items, cfg, inv, reqs, me, onChanged, flash }: {
         </div>
         <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find items…" /></div>
         <div className="spacer" />
-        <button className="btn" disabled={busy || !canOrder || !noteOk} title={canOrder ? (noteOk ? "" : "Niche wala box bharna zaroori hai") : reason} onClick={send}><Send size={15} /> Send requisition{picked ? ` (${picked})` : ""}</button>
+        <button className="btn" disabled={busy || !canOrder || !noteOk || anyOver} title={anyOver ? "Lower quantities that exceed warehouse stock" : canOrder ? (noteOk ? "" : "Niche wala box bharna zaroori hai") : reason} onClick={send}><Send size={15} /> Send requisition{picked ? ` (${picked})` : ""}</button>
       </div>
+      {anyOver && <div className="hint" style={{ borderLeftColor: "#dc2626", color: "#dc2626" }}>⚠ Ordering more than the warehouse has: {overNames.join(", ")}. Lower the quantity to what&apos;s available to send.</div>}
       <div className="panel">
         <div className="tablewrap" style={{ maxHeight: "68vh" }}>
           {rows.length === 0 ? <div className="empty">No items.</div> : (
@@ -127,7 +133,12 @@ function OrderTab({ branches, items, cfg, inv, reqs, me, onChanged, flash }: {
                   <td className="sub">{i.packaging ?? "—"} {i.pack_size ?? ""}</td>
                   <td className="num">{i.wh_qty > 0 ? <>{num(i.wh_qty)} <span className="sub">{i.packaging ?? ""}</span></> : <span className="sub">0</span>}</td>
                   <td className="num">{i.available
-                    ? <input className="qtyinput" type="number" min="0" value={qtys[i.id] ?? ""} onChange={(e) => setQtys((s) => ({ ...s, [i.id]: e.target.value }))} placeholder="0" />
+                    ? (() => { const over = (Number(qtys[i.id]) || 0) > i.wh_qty; return (
+                        <>
+                          <input className="qtyinput" type="number" min="0" max={i.wh_qty} value={qtys[i.id] ?? ""} onChange={(e) => setQtys((s) => ({ ...s, [i.id]: e.target.value }))} placeholder="0"
+                            style={over ? { borderColor: "#dc2626", color: "#dc2626" } : undefined} />
+                          {over && <div className="sub" style={{ color: "#dc2626", whiteSpace: "nowrap" }}>Only {num(i.wh_qty)} in warehouse</div>}
+                        </>); })()
                     : <Badge tone="red">Out of stock</Badge>}</td>
                 </tr>
               ))}</tbody>

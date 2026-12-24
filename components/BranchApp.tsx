@@ -215,15 +215,21 @@ function RequestBuilder({ items, onClose, onSaved }: { items: OrderItem[]; onClo
   const [q, setQ] = useState(""); const [qtys, setQtys] = useState<Record<string, string>>({}); const [note, setNote] = useState(""); const [busy, setBusy] = useState(false);
   const rows = useMemo(() => { const s = q.trim().toLowerCase(); return (s ? items.filter((i) => i.name.toLowerCase().includes(s)) : items).slice(0, 120); }, [items, q]);
   const avail = useMemo(() => new Map(items.map((i) => [i.id, i.available])), [items]);
+  const whMap = useMemo(() => new Map(items.map((i) => [i.id, i.wh_qty])), [items]);
+  const overNames = useMemo(() => Object.entries(qtys)
+    .filter(([id, v]) => (Number(v) || 0) > (whMap.get(id) ?? 0) && avail.get(id) !== false)
+    .map(([id]) => items.find((x) => x.id === id)?.name ?? "").filter(Boolean), [qtys, whMap, avail, items]);
+  const anyOver = overNames.length > 0;
   const noteOk = note.trim().length > 0;
   async function save() {
+    if (anyOver) return;
     const lines = Object.entries(qtys).map(([item_id, v]) => ({ item_id, qty: Number(v) || 0 })).filter((l) => l.qty > 0 && avail.get(l.item_id) !== false);
     if (!noteOk) return; setBusy(true);
     try { const ref = await requisitionCreate(lines, note.trim()); onSaved(`Requisition sent — ${ref}`); } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
   }
   return (
     <Modal title="Raise a requisition" onClose={onClose} wide
-      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy || !noteOk} onClick={save}>Send requisition</button></>}>
+      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy || !noteOk || anyOver} title={anyOver ? "Lower quantities that exceed warehouse stock" : ""} onClick={save}>Send requisition</button></>}>
       <div className="sub">Type a quantity next to any item you need (optional), and fill the note box below. Out-of-stock items can&apos;t be ordered — mention them in the note if needed.</div>
       <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find items…" /></div>
       <div style={{ maxHeight: 320, overflow: "auto", border: "1px solid var(--line)", borderRadius: 8 }}>
@@ -231,11 +237,17 @@ function RequestBuilder({ items, onClose, onSaved }: { items: OrderItem[]; onClo
           <div className="dnrow" key={i.id} style={{ padding: "8px 12px", opacity: i.available ? 1 : 0.6 }}>
             <span>{i.name}<div className="sub">{i.packaging ?? ""} {i.pack_size ?? ""} · In warehouse: {num(i.wh_qty)} {i.packaging ?? ""}</div></span>
             {i.available
-              ? <input className="qtyinput" type="number" min="0" value={qtys[i.id] ?? ""} onChange={(e) => setQtys((s) => ({ ...s, [i.id]: e.target.value }))} placeholder="qty" />
+              ? (() => { const over = (Number(qtys[i.id]) || 0) > i.wh_qty; return (
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
+                    <input className="qtyinput" type="number" min="0" max={i.wh_qty} value={qtys[i.id] ?? ""} onChange={(e) => setQtys((s) => ({ ...s, [i.id]: e.target.value }))} placeholder="qty"
+                      style={over ? { borderColor: "#dc2626", color: "#dc2626" } : undefined} />
+                    {over && <span className="sub" style={{ color: "#dc2626", whiteSpace: "nowrap" }}>Only {num(i.wh_qty)} in warehouse</span>}
+                  </div>); })()
               : <Badge tone="red">Out of stock</Badge>}
           </div>
         ))}
       </div>
+      {anyOver && <div className="hint" style={{ marginTop: 10, marginBottom: 0, borderLeftColor: "#dc2626", color: "#dc2626" }}>⚠ You&apos;re ordering more than the warehouse has: {overNames.join(", ")}. Lower the quantity to what&apos;s available to send.</div>}
       <div className="field" style={{ marginTop: 14, marginBottom: 0 }}>
         <label>Agar is list mein koi esa item hai jo nahi hai aap use diye gaye text box mein likh dein: <span style={{ color: "var(--danger, #dc2626)" }}>*</span></label>
         <textarea required value={note} onChange={(e) => setNote(e.target.value)} rows={3}
