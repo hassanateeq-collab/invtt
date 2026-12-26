@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, OrderItem, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, BranchConsumptionRow, ReqMessage, Batch, DtbCostRow, DtbCostDetail, WhState, WhScheduleRow } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, OrderItem, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, BranchConsumptionRow, ReqMessage, Batch, DtbCostRow, DtbCostDetail } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -281,13 +281,6 @@ export async function fetchWarehouseOpen(): Promise<boolean> {
   return ((data as { value: string } | null)?.value ?? "true") !== "false";
 }
 export const warehouseSetOpen = (open: boolean) => rpc<void>("config_set", { p_key: "warehouse_open", p_value: open ? "true" : "false" });
-// Computed warehouse open/closed state (schedule-driven when auto is on, else manual flag).
-export const fetchWarehouseState = () => rpc<WhState>("wh_state", {});
-// Warehouse calendar (recurring per-branch open-day rules).
-export const fetchWhSchedule = () => rpc<WhScheduleRow[]>("wh_schedule_list", {});
-export const whScheduleAdd = (branch: string, freq: "weekly" | "monthly", dow: number | null, dom: number | null) =>
-  rpc<string>("wh_schedule_add", { p_branch: branch, p_freq: freq, p_dow: dow, p_dom: dom });
-export const whScheduleDel = (id: string) => rpc<void>("wh_schedule_del", { p_id: id });
 export const branchInventorySubmit = (lines: { item_id: string; qty: number }[], note: string | null = null) =>
   rpc<string>("branch_inventory_submit", { p_lines: lines, p_note: note });
 export async function fetchWhLedger(from: string, to: string): Promise<WhLedgerRow[]> {

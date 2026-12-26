@@ -2,17 +2,9 @@
 import { LogOut, PanelLeft, ChevronDown, Menu } from "lucide-react";
 import { useState, useEffect, type ReactNode } from "react";
 import { cx } from "@/lib/ui";
-import { fetchWarehouseState } from "@/lib/api";
-import type { WhState } from "@/lib/types";
+import { fetchWarehouseOpen } from "@/lib/api";
 
 const WH_CLOSED_MSG = "⚠ Warehouse is closed — your order will proceed tomorrow after 1 PM.";
-function closedMessage(s: WhState): string {
-  if (s.auto && s.next_open_label) {
-    const who = s.next_open_names ? ` · ${s.next_open_names}` : "";
-    return `⚠ Warehouse is closed — opens ${s.next_open_label} at ${s.open_time ?? "1:00 PM"}${who}`;
-  }
-  return WH_CLOSED_MSG;
-}
 
 export interface NavItem { key: string; label: string; icon: ReactNode; count?: number; warn?: boolean; }
 export interface NavGroup { group: string; items: NavItem[]; }
@@ -31,15 +23,14 @@ export function Shell({ brandSub, groups, active, onNav, whoName, whoSub, onSign
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [wh, setWh] = useState<WhState | null>(null);
+  const [whOpen, setWhOpen] = useState<boolean | null>(null);
   useEffect(() => {
     let on = true;
-    const load = () => fetchWarehouseState().then((v) => { if (on) setWh(v); }).catch(() => {});
+    const load = () => fetchWarehouseOpen().then((v) => { if (on) setWhOpen(v); }).catch(() => {});
     load();
     const t = setInterval(load, 8000);
     return () => { on = false; clearInterval(t); };
   }, []);
-  const whOpen = wh ? wh.open : null;
   const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({});
   const toggleGroup = (g: string) => setClosedGroups((s) => ({ ...s, [g]: !s[g] }));
   const initials = whoName.split(" ").map((s) => s[0]).join("").slice(0, 2).toUpperCase() || "U";
@@ -85,10 +76,7 @@ export function Shell({ brandSub, groups, active, onNav, whoName, whoSub, onSign
           <button className="mobnav" onClick={() => setMobileOpen(true)} aria-label="Open menu"><Menu size={20} /></button>
           <h1>{title}</h1>
           {whOpen !== null && (
-            <span className={cx("whpellet", whOpen ? "open" : "closed")}
-              title={whOpen
-                ? (wh?.auto && wh.close_time ? `Open until ${wh.close_time}${wh.served_today ? ` · ${wh.served_today}` : ""}` : "Warehouse is open")
-                : (wh?.auto && wh.next_open_label ? `Closed · opens ${wh.next_open_label} at ${wh.open_time ?? ""}` : "Warehouse is closed")}>
+            <span className={cx("whpellet", whOpen ? "open" : "closed")} title={whOpen ? "Warehouse is open" : "Warehouse is closed"}>
               <span className="whdot" />{whOpen ? "Open" : "Closed"}
             </span>
           )}
@@ -97,8 +85,8 @@ export function Shell({ brandSub, groups, active, onNav, whoName, whoSub, onSign
             <LogOut size={15} /><span>Sign out</span>
           </button>
         </div>
-        {whOpen === false && wh && (
-          <div className="whbar" role="status"><div className="whbar-track"><span>{closedMessage(wh)}</span><span>{closedMessage(wh)}</span></div></div>
+        {whOpen === false && (
+          <div className="whbar" role="status"><div className="whbar-track"><span>{WH_CLOSED_MSG}</span><span>{WH_CLOSED_MSG}</span></div></div>
         )}
         <div className="content">{children}</div>
       </div>

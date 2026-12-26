@@ -4,9 +4,9 @@ import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users, Power,
   Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart, BellRing, PackageCheck, Coins, ChevronDown, ChevronRight, Paperclip, ExternalLink, CalendarClock, Boxes,
 } from "lucide-react";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow, Batch, BatchAlloc, DtbCostRow, DtbCostDetail, WhScheduleRow, WhState } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow, Batch, BatchAlloc, DtbCostRow, DtbCostDetail } from "@/lib/types";
 import {
-  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, warehouseSetOpen, fetchWarehouseState, fetchWhSchedule, whScheduleAdd, whScheduleDel, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
+  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, warehouseSetOpen, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
   fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, requisitionAdminEdit, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail, fetchBranchConsumption, fetchReqMsgCounts,
   dtbItemAdd, dtbReceive, fetchDtbCosting, fetchDtbCostingDetail,
   itemUpsert, itemDelete, itemsImport, stockAdjust, whDirectIssue, receiveBatch, billAttach, fileToBill, dispatchCreate, dispatchSend, signOut,
@@ -17,9 +17,9 @@ import { money, num, fmtDate, fmtYMD, expiryStatus, Modal, Badge, Toast, csvDown
 import type { Notification, PurchaseOrder, CostingRow, CostingDetail, BranchSpendRow, BranchSpendDetail, BranchConsumptionRow } from "@/lib/types";
 import { Shell, type NavGroup } from "@/components/Shell";
 
-type Tab = "dashboard" | "warehouse" | "whdaily" | "whcal" | "fifo" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "consumption" | "benchmark" | "purchase" | "costing" | "dtbitems" | "dtbreceive" | "dtbcost" | "users" | "vendors" | "settings";
+type Tab = "dashboard" | "warehouse" | "whdaily" | "fifo" | "receive" | "reports" | "requisitions" | "branches" | "dispatches" | "usage" | "consumption" | "benchmark" | "purchase" | "costing" | "dtbitems" | "dtbreceive" | "dtbcost" | "users" | "vendors" | "settings";
 const TITLES: Record<Tab, string> = {
-  dashboard: "Dashboard", warehouse: "Warehouse stock", whdaily: "Warehouse daily inventory", whcal: "Warehouse calendar · auto open/close", fifo: "FIFO · dated stock & expiry", receive: "Receive stock", reports: "Reports",
+  dashboard: "Dashboard", warehouse: "Warehouse stock", whdaily: "Warehouse daily inventory", fifo: "FIFO · dated stock & expiry", receive: "Receive stock", reports: "Reports",
   requisitions: "Requisitions", branches: "Branch stock", dispatches: "Dispatches", usage: "Branch usage report", consumption: "Branch consumption · items & cost",
   benchmark: "Benchmark · monthly needs", purchase: "Purchase order", costing: "Costing · per-item spend",
   dtbitems: "DTB items", dtbreceive: "Receive DTB stock", dtbcost: "DTB usage & cost",
@@ -69,7 +69,6 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const expiryAlerts = batches.filter((b) => b.qty_remaining > 0 && b.exp_date && (expiryStatus(b.exp_date).days ?? 99) <= 30).length;
   const dtbItems = useMemo(() => items.filter((i) => i.is_dtb), [items]);
   const whOpen = (cfg.warehouse_open ?? "true") !== "false";
-  const whAuto = (cfg.warehouse_auto ?? "false") === "true";
   async function toggleWarehouse() {
     try {
       await warehouseSetOpen(!whOpen);
@@ -82,7 +81,6 @@ export function AdminApp({ profile }: { profile: Profile }) {
     { group: "Warehouse", items: [
       { key: "warehouse", label: "Warehouse stock", icon: <Warehouse size={18} /> },
       { key: "whdaily", label: "Daily inventory", icon: <CalendarDays size={18} /> },
-      { key: "whcal", label: "Calendar", icon: <CalendarClock size={18} /> },
       { key: "fifo", label: "FIFO / expiry", icon: <CalendarClock size={18} />, count: expiryAlerts, warn: true },
       { key: "receive", label: "Receive", icon: <PackagePlus size={18} /> },
       { key: "reports", label: "Reports", icon: <FileText size={18} /> },
@@ -120,13 +118,10 @@ export function AdminApp({ profile }: { profile: Profile }) {
     <Shell brandSub="Admin · Warehouse" groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? "Admin"} whoSub={profile.email ?? "Administrator"} onSignOut={() => signOut()}
       title={TITLES[tab]}
-      topRight={<><div className="spacer-top" />{whAuto
-        ? <button className="btn sec" onClick={() => setTab("whcal")} title="Open/close is running automatically from the warehouse calendar" style={{ fontWeight: 700, borderColor: "var(--brand, #4f46e5)", color: "var(--brand, #4f46e5)" }}><CalendarClock size={15} /> Auto · calendar</button>
-        : <button className="btn sec" onClick={toggleWarehouse} title={whOpen ? "Close the warehouse — notify everyone" : "Open the warehouse"} style={{ fontWeight: 700, borderColor: whOpen ? "#b91c1c" : "var(--green)", color: whOpen ? "#b91c1c" : "var(--green)" }}><Power size={15} /> {whOpen ? "Close warehouse" : "Open warehouse"}</button>}<InstallApp />{bell}<div className="wh-pill"><span className="d" /> Main Warehouse</div></>}>
+      topRight={<><div className="spacer-top" /><button className="btn sec" onClick={toggleWarehouse} title={whOpen ? "Close the warehouse — notify everyone" : "Open the warehouse"} style={{ fontWeight: 700, borderColor: whOpen ? "#b91c1c" : "var(--green)", color: whOpen ? "#b91c1c" : "var(--green)" }}><Power size={15} /> {whOpen ? "Close warehouse" : "Open warehouse"}</button><InstallApp />{bell}<div className="wh-pill"><span className="d" /> Main Warehouse</div></>}>
       {tab === "dashboard" && <Dashboard items={items} reqs={reqs} dispatches={dispatches} reports={reports} profile={profile} />}
       {tab === "warehouse" && <WarehouseTab items={items} options={options} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "whdaily" && <WhDailyTab flash={flash} tz={cfg.timezone || "Asia/Karachi"} />}
-      {tab === "whcal" && <WarehouseCalendarTab locations={locations} cfg={cfg} onChanged={refresh} flash={flash} />}
       {tab === "fifo" && <FifoTab batches={batches} items={items} onChanged={refresh} flash={flash} />}
       {tab === "receive" && <ReceiveTab items={items} reports={reports} vendors={vendors} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "reports" && <ReportsTab reports={reports} />}
@@ -1290,162 +1285,6 @@ function WhDailyTab({ flash, tz }: { flash: (m: string) => void; tz: string }) {
         </div>
       </div>
     </div>
-  );
-}
-
-// ---- Warehouse calendar · automatic open/close -----------------------------
-const DOW_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const DOW_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-function ordinal(n: number) { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
-
-function WarehouseCalendarTab({ locations, cfg, onChanged, flash }: { locations: Location[]; cfg: Record<string, string>; onChanged: () => Promise<void>; flash: (m: string) => void }) {
-  const branches = useMemo(() => locations.filter((l) => !l.is_warehouse), [locations]);
-  const [rows, setRows] = useState<WhScheduleRow[]>([]);
-  const [st, setSt] = useState<WhState | null>(null);
-  const [auto, setAuto] = useState((cfg.warehouse_auto ?? "false") === "true");
-  const [openT, setOpenT] = useState(cfg.wh_open_time || "13:00");
-  const [closeT, setCloseT] = useState(cfg.wh_close_time || "18:00");
-  const [off, setOff] = useState<Set<number>>(() => new Set((cfg.wh_off_days ?? "0").split(",").map((s) => s.trim()).filter(Boolean).map(Number)));
-  const [busy, setBusy] = useState(false);
-  const [selB, setSelB] = useState<Set<string>>(new Set());
-  const [freq, setFreq] = useState<"weekly" | "monthly">("weekly");
-  const [dow, setDow] = useState(1);
-  const [domText, setDomText] = useState("1,16");
-  const [adding, setAdding] = useState(false);
-
-  const loadRows = useCallback(async () => { try { setRows(await fetchWhSchedule()); } catch { /* ignore */ } }, []);
-  const loadState = useCallback(async () => { try { setSt(await fetchWarehouseState()); } catch { /* ignore */ } }, []);
-  useEffect(() => { loadRows(); loadState(); const t = setInterval(loadState, 10000); return () => clearInterval(t); }, [loadRows, loadState]);
-
-  async function saveSettings(nextAuto?: boolean) {
-    setBusy(true);
-    try {
-      const a = nextAuto === undefined ? auto : nextAuto;
-      await configSet("warehouse_auto", a ? "true" : "false");
-      await configSet("wh_open_time", openT);
-      await configSet("wh_close_time", closeT);
-      await configSet("wh_off_days", Array.from(off).sort((x, y) => x - y).join(","));
-      if (nextAuto !== undefined) setAuto(nextAuto);
-      flash(nextAuto === undefined ? "Calendar settings saved" : (nextAuto ? "Automatic schedule is ON" : "Automatic schedule is OFF"));
-      await Promise.all([loadState(), onChanged()]);
-    } catch (e) { alert(e instanceof Error ? e.message : "Failed"); }
-    setBusy(false);
-  }
-  const toggleOff = (d: number) => setOff((s) => { const n = new Set(s); if (n.has(d)) n.delete(d); else n.add(d); return n; });
-  const toggleBranch = (c: string) => setSelB((s) => { const n = new Set(s); if (n.has(c)) n.delete(c); else n.add(c); return n; });
-
-  async function addRules() {
-    if (selB.size === 0) { alert("Pick at least one branch."); return; }
-    let doms: number[] = [];
-    if (freq === "monthly") {
-      doms = Array.from(new Set(domText.split(",").map((s) => parseInt(s.trim(), 10)).filter((n) => n >= 1 && n <= 31)));
-      if (doms.length === 0) { alert("Enter day(s) of the month, e.g. 1,16"); return; }
-    }
-    setAdding(true);
-    try {
-      for (const b of selB) {
-        if (freq === "weekly") await whScheduleAdd(b, "weekly", dow, null);
-        else for (const d of doms) await whScheduleAdd(b, "monthly", null, d);
-      }
-      flash("Open days added to the calendar");
-      setSelB(new Set());
-      await Promise.all([loadRows(), loadState()]);
-    } catch (e) { alert(e instanceof Error ? e.message : "Failed"); }
-    setAdding(false);
-  }
-  async function del(id: string) { try { await whScheduleDel(id); await Promise.all([loadRows(), loadState()]); } catch (e) { alert(e instanceof Error ? e.message : "Failed"); } }
-
-  const byBranch = useMemo(() => {
-    const m = new Map<string, WhScheduleRow[]>();
-    rows.forEach((r) => { const a = m.get(r.branch_name) ?? []; a.push(r); m.set(r.branch_name, a); });
-    return Array.from(m.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  }, [rows]);
-  const ruleLabel = (r: WhScheduleRow) => r.freq === "weekly" ? `Every ${DOW_FULL[r.dow ?? 0]}` : `${ordinal(r.dom ?? 1)} of month`;
-
-  return (
-    <>
-      <div className="panel" style={{ padding: 16, marginBottom: 14 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <span className={cx("whpellet", st?.open ? "open" : "closed")}><span className="whdot" />{st?.open ? "Open now" : "Closed now"}</span>
-          <div className="sub">
-            {st?.auto === false ? <>Automatic schedule is <b>off</b> — open/close is controlled by the header button.</> :
-              st?.off_today ? <>Today is an <b>off day</b> — warehouse is closed.</> :
-                st?.open ? <>Open until <b>{st.close_time}</b>{st.served_today ? <> · today: <b>{st.served_today}</b></> : null}</> :
-                  st?.next_open_label ? <>Next open <b>{st.next_open_label}</b> at <b>{st.open_time}</b>{st.next_open_names ? <> · {st.next_open_names}</> : null}</> :
-                    <>No open days scheduled yet.</>}
-          </div>
-          <div style={{ flex: 1 }} />
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700 }}>
-            <input type="checkbox" checked={auto} onChange={() => saveSettings(!auto)} disabled={busy} /> Run open/close automatically
-          </label>
-        </div>
-      </div>
-
-      <div className="panel" style={{ padding: 16, marginBottom: 14, opacity: auto ? 1 : 0.6 }}>
-        <h3 style={{ margin: "0 0 10px" }}>Open &amp; close time <span className="sub">(applies to every open day)</span></h3>
-        <div className="row2">
-          <div className="field"><label>Opens at</label><input type="time" value={openT} onChange={(e) => setOpenT(e.target.value)} /></div>
-          <div className="field"><label>Closes at</label><input type="time" value={closeT} onChange={(e) => setCloseT(e.target.value)} /></div>
-        </div>
-        <div className="field"><label>Off days (always closed)</label>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {DOW_SHORT.map((d, i) => (
-              <button key={i} type="button" className="btn sm sec" onClick={() => toggleOff(i)}
-                style={off.has(i) ? { borderColor: "#b91c1c", background: "#b91c1c", color: "#fff" } : undefined}>{d}</button>
-            ))}
-          </div>
-        </div>
-        <div style={{ marginTop: 10 }}><button className="btn" disabled={busy} onClick={() => saveSettings()}><Check size={15} /> Save settings</button></div>
-      </div>
-
-      <div className="panel" style={{ padding: 16, marginBottom: 14 }}>
-        <h3 style={{ margin: "0 0 10px" }}>Add open days</h3>
-        <div className="field"><label>Branches</label>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {branches.map((b) => (
-              <button key={b.code} type="button" className="btn sm sec" onClick={() => toggleBranch(b.code)}
-                style={selB.has(b.code) ? { borderColor: "var(--green)", background: "var(--green)", color: "#fff" } : undefined}>{b.name}</button>
-            ))}
-          </div>
-        </div>
-        <div className="row2">
-          <div className="field"><label>Repeat</label>
-            <select value={freq} onChange={(e) => setFreq(e.target.value as "weekly" | "monthly")}>
-              <option value="weekly">Every week (weekday)</option>
-              <option value="monthly">Every month (date)</option>
-            </select>
-          </div>
-          {freq === "weekly"
-            ? <div className="field"><label>Weekday</label><select value={dow} onChange={(e) => setDow(Number(e.target.value))}>{DOW_FULL.map((d, i) => <option key={i} value={i}>{d}</option>)}</select></div>
-            : <div className="field"><label>Day(s) of month</label><input value={domText} onChange={(e) => setDomText(e.target.value)} placeholder="e.g. 1,16" /></div>}
-        </div>
-        <div><button className="btn" disabled={adding || selB.size === 0} onClick={addRules}><Plus size={15} /> Add to calendar</button></div>
-        <div className="hint" style={{ marginTop: 8 }}>Example: pick <b>FSL, EXT, NEST</b> · Every week · <b>Monday</b>. Or <b>DHA, CLF</b> · Every month · <b>1,16</b>.</div>
-      </div>
-
-      <div className="panel">
-        <div className="tablewrap">
-          <table>
-            <thead><tr><th>Branch</th><th>Open days</th><th className="num">Remove</th></tr></thead>
-            <tbody>
-              {byBranch.length === 0 ? <tr><td colSpan={3}><div className="empty">No open days yet. Add some above.</div></td></tr> :
-                byBranch.map(([name, rs]) => (
-                  <tr key={name}>
-                    <td className="strong">{name}</td>
-                    <td>{rs.slice().sort((a, b) => a.freq === b.freq ? ((a.dow ?? a.dom ?? 0) - (b.dow ?? b.dom ?? 0)) : a.freq.localeCompare(b.freq)).map((r) => (
-                      <span key={r.id} style={{ display: "inline-flex", alignItems: "center", gap: 6, marginRight: 6, marginBottom: 4, padding: "3px 9px", borderRadius: 999, background: "var(--chip, #eef2ff)", color: "var(--ink)", fontSize: 12 }}>
-                        {ruleLabel(r)}
-                        <X size={12} style={{ cursor: "pointer", opacity: 0.7 }} onClick={() => del(r.id)} />
-                      </span>
-                    ))}</td>
-                    <td className="num"><button className="btn sm danger" title="Remove all open days for this branch" onClick={() => { if (confirm(`Remove all open days for ${name}?`)) rs.forEach((r) => del(r.id)); }}><Trash2 size={13} /></button></td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </>
   );
 }
 

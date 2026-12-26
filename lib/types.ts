@@ -390,23 +390,3 @@ export interface ReceiveBatch {
   total: number;
   items: ReceiveBatchItem[];
 }
-
-export interface WhScheduleRow {
-  id: string;
-  branch: string;
-  branch_name: string;
-  freq: "weekly" | "monthly";
-  dow: number | null;
-  dom: number | null;
-}
-export interface WhState {
-  open: boolean;
-  auto: boolean;
-  off_today?: boolean;
-  served_today?: string;
-  open_time?: string;
-  close_time?: string;
-  next_open_date?: string | null;
-  next_open_label?: string | null;
-  next_open_names?: string;
-}
