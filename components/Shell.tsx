@@ -4,7 +4,7 @@ import { useState, useEffect, type ReactNode } from "react";
 import { cx } from "@/lib/ui";
 import { fetchWarehouseOpen } from "@/lib/api";
 
-const WH_CLOSED_MSG = "⚠ Warehouse is closed — your order will proceed tomorrow after 1 PM.";
+const WH_CLOSED_MSG = "⚠ Warehouse is closed";
 
 export interface NavItem { key: string; label: string; icon: ReactNode; count?: number; warn?: boolean; }
 export interface NavGroup { group: string; items: NavItem[]; }
