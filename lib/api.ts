@@ -117,6 +117,10 @@ export const whAdjust = (p_item: string, p_delta: number, p_note: string | null)
   rpc<string>("wh_adjust", { p_item, p_delta, p_note });
 export const issue = (p_item: string, p_qty: number, p_note: string | null) =>
   rpc<string>("issue", { p_item, p_qty, p_note });
+// Admin issues goods straight out of the warehouse to a branch as a direct expense:
+// deducts warehouse stock AND records the branch expense (no requisition needed).
+export const whDirectIssue = (p_item: string, p_location: string, p_qty: number, p_note: string | null) =>
+  rpc<string>("wh_direct_issue", { p_item, p_location, p_qty, p_note });
 export const branchCount = (p_item: string, p_new_qty: number) =>
   rpc<string>("branch_count", { p_item, p_new_qty });
 export const requisitionCreate = (lines: { item_id: string; qty: number }[], note: string | null, branch: string | null = null) =>

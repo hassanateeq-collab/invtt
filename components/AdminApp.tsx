@@ -9,7 +9,7 @@ import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, warehouseSetOpen, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
   fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, requisitionAdminEdit, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail, fetchBranchConsumption, fetchReqMsgCounts,
   dtbItemAdd, dtbReceive, fetchDtbCosting, fetchDtbCostingDetail,
-  itemUpsert, itemDelete, itemsImport, stockAdjust, receiveBatch, fileToBill, dispatchCreate, dispatchSend, signOut,
+  itemUpsert, itemDelete, itemsImport, stockAdjust, whDirectIssue, receiveBatch, fileToBill, dispatchCreate, dispatchSend, signOut,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
   fetchBatches, batchAdd, batchDelete, fetchItemImage,
 } from "@/lib/api";
@@ -120,7 +120,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       title={TITLES[tab]}
       topRight={<><div className="spacer-top" /><button className="btn sec" onClick={toggleWarehouse} title={whOpen ? "Close the warehouse — notify everyone" : "Open the warehouse"} style={{ fontWeight: 700, borderColor: whOpen ? "#b91c1c" : "var(--green)", color: whOpen ? "#b91c1c" : "var(--green)" }}><Power size={15} /> {whOpen ? "Close warehouse" : "Open warehouse"}</button><InstallApp />{bell}<div className="wh-pill"><span className="d" /> Main Warehouse</div></>}>
       {tab === "dashboard" && <Dashboard items={items} reqs={reqs} dispatches={dispatches} reports={reports} profile={profile} />}
-      {tab === "warehouse" && <WarehouseTab items={items} options={options} onChanged={refresh} flash={flash} />}
+      {tab === "warehouse" && <WarehouseTab items={items} options={options} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "whdaily" && <WhDailyTab flash={flash} tz={cfg.timezone || "Asia/Karachi"} />}
       {tab === "fifo" && <FifoTab batches={batches} items={items} onChanged={refresh} flash={flash} />}
       {tab === "receive" && <ReceiveTab items={items} reports={reports} vendors={vendors} locations={locations} onChanged={refresh} flash={flash} />}
@@ -363,10 +363,12 @@ function ItemPhoto({ id }: { id: string }) {
     </>
   );
 }
-function WarehouseTab({ items, options, onChanged, flash }: { items: ItemWH[]; options: Option[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+function WarehouseTab({ items, options, locations, onChanged, flash }: { items: ItemWH[]; options: Option[]; locations: Location[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState<ItemWH | null>(null);
   const [adjust, setAdjust] = useState<ItemWH | null>(null);
+  const [issue, setIssue] = useState<ItemWH | null>(null);
+  const branches = useMemo(() => locations.filter((l) => !l.is_warehouse), [locations]);
   const [addNew, setAddNew] = useState(false);
   const [importing, setImporting] = useState(false);
   const rows = useMemo(() => {
@@ -418,6 +420,7 @@ function WarehouseTab({ items, options, onChanged, flash }: { items: ItemWH[]; o
                     <td className="num">{i.is_dtb ? <span className="sub">—</span> : money(i.wh_value)}</td>
                     <td>{i.is_dtb ? <Badge tone="indigo">DTB</Badge> : i.low ? <Badge tone="red">Low</Badge> : <Badge tone="green">OK</Badge>}</td>
                     <td className="act">
+                      {!i.is_dtb && <><button className="btn sm sec" title="Issue to a branch (direct expense)" onClick={() => setIssue(i)}><Truck size={13} /></button>{" "}</>}
                       <button className="btn sm sec" title="Adjust quantity" onClick={() => setAdjust(i)}><SlidersHorizontal size={13} /></button>{" "}
                       <button className="btn sm sec" title="Edit item" onClick={() => setEdit(i)}><Pencil size={13} /></button>{" "}
                       <button className="btn sm danger" title="Delete / archive" onClick={() => del(i)}><Trash2 size={13} /></button>
@@ -430,6 +433,7 @@ function WarehouseTab({ items, options, onChanged, flash }: { items: ItemWH[]; o
       </div>
       {(addNew || edit) && <ItemModal item={edit} options={options} onClose={() => { setAddNew(false); setEdit(null); }} onSaved={async (m) => { setAddNew(false); setEdit(null); flash(m); await onChanged(); }} />}
       {adjust && <AdjustModal item={adjust} onClose={() => setAdjust(null)} onSaved={async (m) => { setAdjust(null); flash(m); await onChanged(); }} />}
+      {issue && <DirectIssueModal item={issue} branches={branches} onClose={() => setIssue(null)} onSaved={async (m) => { setIssue(null); flash(m); await onChanged(); }} />}
       {importing && <ImportModal onClose={() => setImporting(false)} onSaved={async (m) => { setImporting(false); flash(m); await onChanged(); }} />}
     </>
   );
@@ -457,6 +461,47 @@ function AdjustModal({ item, onClose, onSaved }: { item: ItemWH; onClose: () => 
       </div>
       {delta !== 0 && <div className="hint" style={{ marginTop: 0 }}>Change of <b style={{ color: delta > 0 ? "var(--green)" : "var(--red)" }}>{delta > 0 ? "+" : ""}{num(delta)}</b> will be logged as an adjustment in Reports.</div>}
       <div className="field"><label>Reason (optional)</label><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. stock count correction, damage, wastage" /></div>
+    </Modal>
+  );
+}
+
+// Issue goods straight out of the warehouse to a branch as a direct expense.
+// Deducts warehouse stock AND books the branch expense — no requisition needed.
+function DirectIssueModal({ item, branches, onClose, onSaved }: { item: ItemWH; branches: Location[]; onClose: () => void; onSaved: (m: string) => void }) {
+  const [branch, setBranch] = useState(branches[0]?.code ?? "");
+  const [qty, setQty] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const n = qty === "" ? 0 : Number(qty);
+  const over = n > item.wh_qty;
+  const value = (Number.isFinite(n) ? n : 0) * (item.unit_price ?? 0);
+  async function save() {
+    if (!branch) { alert("Pick a branch to issue to."); return; }
+    if (qty === "" || n <= 0 || Number.isNaN(n)) { alert("Enter a valid quantity."); return; }
+    if (over) { alert(`Only ${num(item.wh_qty)} in warehouse.`); return; }
+    setBusy(true);
+    try {
+      await whDirectIssue(item.id, branch, n, note.trim() || null);
+      const bn = branches.find((b) => b.code === branch)?.name ?? branch;
+      onSaved(`Issued ${num(n)} ${item.name} to ${bn} — warehouse reduced & expense recorded`);
+    } catch (e) { alert(e instanceof Error ? e.message : "Failed"); setBusy(false); }
+  }
+  return (
+    <Modal title="Issue to a branch (direct expense)" onClose={onClose}
+      footer={<><button className="btn sec" onClick={onClose}>Cancel</button><button className="btn" disabled={busy || over || qty === "" || n <= 0} onClick={save}><Truck size={15} /> Issue & record expense</button></>}>
+      <div className="sub" style={{ marginBottom: 14 }}><b style={{ color: "var(--ink)" }}>{item.name}</b> · {item.sku}{item.company ? ` · ${item.company}` : ""}</div>
+      <div className="row2">
+        <div className="field"><label>Issue to branch</label>
+          <select value={branch} onChange={(e) => setBranch(e.target.value)}>{branches.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</select>
+        </div>
+        <div className="field"><label>Quantity</label>
+          <input autoFocus type="number" min="0" value={qty} onChange={(e) => setQty(e.target.value)} style={over ? { borderColor: "#dc2626", color: "#dc2626" } : undefined} />
+        </div>
+      </div>
+      <div className="hint" style={{ marginTop: 0 }}>In warehouse now: <b>{num(item.wh_qty)}</b>{n > 0 && !over ? <> · after issue: <b>{num(item.wh_qty - n)}</b> · expense: <b>{money(value)}</b></> : null}</div>
+      {over && <div className="hint" style={{ color: "var(--red)" }}>Only {num(item.wh_qty)} in warehouse — reduce the quantity.</div>}
+      <div className="field"><label>Note (optional)</label><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. room freshener for FSL, cleaning use" /></div>
+      <div className="hint" style={{ marginTop: 6 }}>This removes the stock from the warehouse and records it as that branch&apos;s expense (shown in Branch consumption). It does <b>not</b> add to the branch&apos;s own stock.</div>
     </Modal>
   );
 }
