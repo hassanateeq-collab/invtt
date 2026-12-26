@@ -4,9 +4,9 @@ import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users, Power,
   Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart, BellRing, PackageCheck, Coins, ChevronDown, ChevronRight, Paperclip, ExternalLink, CalendarClock, Boxes,
 } from "lucide-react";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, PurchaseRow, Batch, BatchAlloc, DtbCostRow, DtbCostDetail } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, BranchBenchmark, PurchaseRow, Batch, BatchAlloc, DtbCostRow, DtbCostDetail } from "@/lib/types";
 import {
-  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, warehouseSetOpen, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchPurchaseOrder,
+  fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, warehouseSetOpen, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchBranchBenchmarks, branchBenchmarkSave, fetchPurchaseOrder,
   fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, requisitionAdminEdit, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail, fetchBranchConsumption, fetchReqMsgCounts,
   dtbItemAdd, dtbReceive, fetchDtbCosting, fetchDtbCostingDetail,
   itemUpsert, itemDelete, itemsImport, stockAdjust, whDirectIssue, receiveBatch, billAttach, fileToBill, dispatchCreate, dispatchSend, signOut,
@@ -41,6 +41,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const [usage, setUsage] = useState<UsageRow[]>([]);
   const [cfg, setCfg] = useState<Record<string, string>>({});
   const [benchmarks, setBenchmarks] = useState<Benchmark[]>([]);
+  const [branchBm, setBranchBm] = useState<BranchBenchmark[]>([]);
   const [purchase, setPurchase] = useState<PurchaseRow[]>([]);
   const [notifs, setNotifs] = useState<Notification[]>([]);
   const [pos, setPos] = useState<PurchaseOrder[]>([]);
@@ -52,10 +53,10 @@ export function AdminApp({ profile }: { profile: Profile }) {
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3000); };
 
   const refresh = useCallback(async () => {
-    const [l, i, s, r, d, rp, u, o, v, rc, ug, c, bm, po, n, pol, un, bt] = await Promise.all([
-      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchConfig(), fetchBenchmarks(), fetchPurchaseOrder(), fetchNotifications(), fetchPurchaseOrders(), fetchReqMsgCounts().catch(() => ({})), fetchBatches("WH").catch(() => []),
+    const [l, i, s, r, d, rp, u, o, v, rc, ug, c, bm, po, n, pol, un, bt, bbm] = await Promise.all([
+      fetchLocations(), fetchItemsWH(), fetchStock(), fetchRequisitions(), fetchDispatches(), fetchReports(), fetchUsers(), fetchOptions(), fetchVendors(), fetchReceivers(), fetchDispatchUsage(), fetchConfig(), fetchBenchmarks(), fetchPurchaseOrder(), fetchNotifications(), fetchPurchaseOrders(), fetchReqMsgCounts().catch(() => ({})), fetchBatches("WH").catch(() => []), fetchBranchBenchmarks().catch(() => []),
     ]);
-    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug); setCfg(c); setBenchmarks(bm); setPurchase(po); setNotifs(n); setPos(pol); setUnread(un); setBatches(bt);
+    setLocations(l); setItems(i); setStock(s); setReqs(r); setDispatches(d); setReports(rp); setUsers(u); setOptions(o); setVendors(v); setReceivers(rc); setUsage(ug); setCfg(c); setBenchmarks(bm); setPurchase(po); setNotifs(n); setPos(pol); setUnread(un); setBatches(bt); setBranchBm(bbm);
   }, []);
   useEffect(() => {
     refresh().catch((e) => flash(e.message));
@@ -130,7 +131,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "dispatches" && <DispatchesTab dispatches={dispatches} reqs={reqs} onChanged={refresh} flash={flash} />}
       {tab === "usage" && <UsageTab usage={usage} locations={locations} />}
       {tab === "consumption" && <BranchConsumptionTab />}
-      {tab === "benchmark" && <BenchmarkTab items={items} benchmarks={benchmarks} onChanged={refresh} flash={flash} />}
+      {tab === "benchmark" && <BenchmarkTab items={items} benchmarks={benchmarks} branchBm={branchBm} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "purchase" && <PurchaseTab rows={purchase} items={items} vendors={vendors} pos={pos} onChanged={refresh} flash={flash} />}
       {tab === "costing" && <CostingTab canDelete />}
       {tab === "dtbitems" && <DtbItemsTab items={dtbItems} onChanged={refresh} flash={flash} />}
@@ -1570,59 +1571,91 @@ function AddBatchModal({ items, onClose, onSaved }: { items: ItemWH[]; onClose: 
 }
 
 // ---- Benchmark (monthly needs) ---------------------------------------------
-function BenchmarkTab({ items, benchmarks, onChanged, flash }: {
-  items: ItemWH[]; benchmarks: Benchmark[]; onChanged: () => Promise<void>; flash: (m: string) => void;
+function BenchmarkTab({ items, benchmarks, branchBm, locations, onChanged, flash }: {
+  items: ItemWH[]; benchmarks: Benchmark[]; branchBm: BranchBenchmark[]; locations: Location[]; onChanged: () => Promise<void>; flash: (m: string) => void;
 }) {
   const bm = useMemo(() => new Map(benchmarks.map((b) => [b.item_id, b])), [benchmarks]);
+  const branches = useMemo(() => locations.filter((l) => !l.is_warehouse), [locations]);
+  const bb = useMemo(() => { const m = new Map<string, number>(); branchBm.forEach((b) => m.set(b.item_id + "|" + b.branch, b.qty)); return m; }, [branchBm]);
+  const hasStd = useMemo(() => { const s = new Set<string>(); branchBm.forEach((b) => s.add(b.item_id)); return s; }, [branchBm]);
   const [q, setQ] = useState("");
   const [onlySet, setOnlySet] = useState(true);
+  const [onlyShort, setOnlyShort] = useState(false);
   const [edits, setEdits] = useState<Record<string, { m?: string; r?: string }>>({});
+  const [bEdits, setBEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const rows = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    let list = items.filter((i) => (s ? (i.name + " " + i.sku + " " + (i.category ?? "") + " " + (i.company ?? "")).toLowerCase().includes(s) : true));
-    if (onlySet && !s) list = list.filter((i) => bm.has(i.id));
-    return [...list].sort((a, b) => a.name.localeCompare(b.name));
-  }, [items, q, onlySet, bm]);
+
   const mVal = (id: string) => edits[id]?.m ?? (bm.get(id) ? String(bm.get(id)!.monthly_qty) : "");
   const rVal = (id: string) => edits[id]?.r ?? (bm.get(id)?.reorder_at != null ? String(bm.get(id)!.reorder_at) : "");
   const setM = (id: string, v: string) => setEdits((s) => ({ ...s, [id]: { ...s[id], m: v } }));
   const setR = (id: string, v: string) => setEdits((s) => ({ ...s, [id]: { ...s[id], r: v } }));
+  const bKey = (id: string, br: string) => id + "|" + br;
+  const bVal = (id: string, br: string) => bEdits[bKey(id, br)] ?? (bb.has(bKey(id, br)) ? String(bb.get(bKey(id, br))) : "");
+  const setB = (id: string, br: string, v: string) => setBEdits((s) => ({ ...s, [bKey(id, br)]: v }));
+  const totalNeeded = (i: ItemWH) => i.is_dtb ? 0 : branches.reduce((s, b) => s + (Number(bVal(i.id, b.code)) || 0), 0);
+
+  const rows = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    let list = items.filter((i) => (s ? (i.name + " " + i.sku + " " + (i.category ?? "") + " " + (i.company ?? "")).toLowerCase().includes(s) : true));
+    if (onlySet && !s) list = list.filter((i) => bm.has(i.id) || hasStd.has(i.id));
+    if (onlyShort) list = list.filter((i) => !i.is_dtb && totalNeeded(i) > i.wh_qty);
+    return [...list].sort((a, b) => a.name.localeCompare(b.name));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, q, onlySet, onlyShort, bm, hasStd, bEdits, bb, branches]);
+
   async function save() {
-    // send every row that has a monthly value typed or already had a benchmark
     const lines = items.map((i) => {
       const m = mVal(i.id), r = rVal(i.id);
       if (m === "" && !bm.has(i.id)) return null;
       return { item_id: i.id, monthly_qty: Number(m) || 0, reorder_at: r === "" ? null : Number(r) };
     }).filter(Boolean) as { item_id: string; monthly_qty: number; reorder_at: number | null }[];
+    const bLines = Object.entries(bEdits).map(([k, v]) => { const [item_id, branch] = k.split("|"); return { item_id, branch, qty: Number(v) || 0 }; });
     setBusy(true);
-    try { await benchmarkSave(lines); setEdits({}); flash("Benchmarks saved"); await onChanged(); }
+    try {
+      if (lines.length) await benchmarkSave(lines);
+      if (bLines.length) await branchBenchmarkSave(bLines);
+      setEdits({}); setBEdits({}); flash("Benchmarks saved"); await onChanged();
+    }
     catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
   }
   return (
     <>
-      <div className="hint">Set the quantity each item needs per month. <b>Reorder at</b> is the low point (leave blank = half the monthly need); when warehouse stock drops to it, the item appears in the <b>Purchase order</b>.</div>
-      <div className="toolbar">
+      <div className="hint">Set each branch&apos;s standard need per item. Their <b>total</b> is compared to <b>In WH</b> — if the branches together need more than the warehouse has, the item is flagged <b style={{ color: "#b91c1c" }}>Order N</b>. <b>Monthly need</b> / <b>Reorder at</b> still drive the Purchase order. Direct-to-branch (DTB) items are not included.</div>
+      <div className="toolbar" style={{ flexWrap: "wrap", gap: 8 }}>
         <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items…" /></div>
-        <label className="sub" style={{ display: "flex", alignItems: "center", gap: 6 }}><input type="checkbox" checked={onlySet} onChange={(e) => setOnlySet(e.target.checked)} /> Only items with a benchmark</label>
+        <label className="sub" style={{ display: "flex", alignItems: "center", gap: 6 }}><input type="checkbox" checked={onlySet} onChange={(e) => setOnlySet(e.target.checked)} /> Only items with a standard</label>
+        <label className="sub" style={{ display: "flex", alignItems: "center", gap: 6 }}><input type="checkbox" checked={onlyShort} onChange={(e) => setOnlyShort(e.target.checked)} /> Only shortfalls</label>
         <div className="spacer" />
-        <button className="btn" disabled={busy} onClick={save}><Check size={15} /> Save benchmarks</button>
+        <button className="btn" disabled={busy} onClick={save}><Check size={15} /> Save</button>
       </div>
       <div className="panel">
-        <div className="tablewrap" style={{ maxHeight: "70vh" }}>
+        <div className="tablewrap" style={{ maxHeight: "72vh" }}>
           <table>
-            <thead><tr><th>SKU</th><th>Item</th><th>Company</th><th>Category</th><th className="num">In WH</th><th className="num">Monthly need</th><th className="num">Reorder at</th></tr></thead>
-            <tbody>{rows.map((i) => (
+            <thead><tr>
+              <th>Item</th><th className="num">In WH</th>
+              {branches.map((b) => <th key={b.code} className="num" title={b.name}>{b.name}</th>)}
+              <th className="num">Total need</th><th>Status</th>
+              <th className="num">Monthly</th><th className="num">Reorder</th>
+            </tr></thead>
+            <tbody>{rows.map((i) => {
+              const total = totalNeeded(i);
+              const short = total - i.wh_qty;
+              return (
               <tr key={i.id}>
-                <td className="mono sub">{i.sku}</td>
-                <td className="strong">{i.name}</td>
-                <td className="sub">{i.company ?? "—"}</td>
-                <td className="sub">{i.category ?? "—"}</td>
-                <td className="num sub">{num(i.wh_qty)}</td>
-                <td className="num"><input className="qtyinput" type="number" min="0" value={mVal(i.id)} onChange={(e) => setM(i.id, e.target.value)} placeholder="—" /></td>
-                <td className="num"><input className="qtyinput" type="number" min="0" value={rVal(i.id)} onChange={(e) => setR(i.id, e.target.value)} placeholder="half" /></td>
+                <td className="strong">{i.name}<div className="sub">{i.sku}{i.company ? ` · ${i.company}` : ""}</div></td>
+                <td className="num sub">{i.is_dtb ? "—" : num(i.wh_qty)}</td>
+                {branches.map((b) => (
+                  <td key={b.code} className="num">
+                    {i.is_dtb ? <span className="sub">—</span> :
+                      <input className="qtyinput" style={{ width: 54 }} type="number" min="0" value={bVal(i.id, b.code)} onChange={(e) => setB(i.id, b.code, e.target.value)} placeholder="—" />}
+                  </td>
+                ))}
+                <td className="num strong" style={short > 0 ? { color: "#b91c1c" } : undefined}>{i.is_dtb ? "—" : num(total)}</td>
+                <td>{i.is_dtb ? <Badge tone="indigo">DTB</Badge> : total <= 0 ? <span className="sub">—</span> : short > 0 ? <Badge tone="red">Order {num(short)}</Badge> : <Badge tone="green">OK</Badge>}</td>
+                <td className="num"><input className="qtyinput" style={{ width: 64 }} type="number" min="0" value={mVal(i.id)} onChange={(e) => setM(i.id, e.target.value)} placeholder="—" /></td>
+                <td className="num"><input className="qtyinput" style={{ width: 64 }} type="number" min="0" value={rVal(i.id)} onChange={(e) => setR(i.id, e.target.value)} placeholder="half" /></td>
               </tr>
-            ))}</tbody>
+            ); })}</tbody>
           </table>
         </div>
       </div>

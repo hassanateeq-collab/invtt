@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, OrderItem, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, BranchConsumptionRow, ReqMessage, Batch, DtbCostRow, DtbCostDetail } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, OrderItem, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, BranchConsumptionRow, ReqMessage, Batch, DtbCostRow, DtbCostDetail, BranchBenchmark } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -299,6 +299,10 @@ export async function fetchBenchmarks(): Promise<Benchmark[]> {
 }
 export const benchmarkSave = (lines: { item_id: string; monthly_qty: number; reorder_at: number | null }[]) =>
   rpc<void>("benchmark_save", { p_lines: lines });
+// Per-branch standard requirement matrix (how much each branch needs per item).
+export const fetchBranchBenchmarks = () => rpc<BranchBenchmark[]>("branch_benchmark_list", {});
+export const branchBenchmarkSave = (lines: { item_id: string; branch: string; qty: number }[]) =>
+  rpc<void>("branch_benchmark_save", { p_lines: lines });
 export async function fetchPurchaseOrder(): Promise<PurchaseRow[]> {
   const { data, error } = await supabase.from("v_purchase_order").select("*").order("name");
   if (error) throw new Error(error.message);

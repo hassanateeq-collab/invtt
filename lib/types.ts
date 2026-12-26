@@ -390,3 +390,9 @@ export interface ReceiveBatch {
   total: number;
   items: ReceiveBatchItem[];
 }
+
+export interface BranchBenchmark {
+  item_id: string;
+  branch: string;
+  qty: number;
+}
