@@ -1629,8 +1629,8 @@ function BenchmarkTab({ items, benchmarks, branchBm, locations, onChanged, flash
         <button className="btn" disabled={busy} onClick={save}><Check size={15} /> Save</button>
       </div>
       <div className="panel">
-        <div className="tablewrap" style={{ maxHeight: "72vh" }}>
-          <table>
+        <div className="tablewrap" style={{ maxHeight: "72vh", overflow: "auto" }}>
+          <table style={{ minWidth: 1100, whiteSpace: "nowrap" }}>
             <thead><tr>
               <th>Item</th><th className="num">In WH</th>
               {branches.map((b) => <th key={b.code} className="num" title={b.name}>{b.name}</th>)}
