@@ -173,6 +173,7 @@ function Dashboard({ items, reqs, dispatches, reports, profile }: { items: ItemW
   const [rcvKey, setRcvKey] = useState("30");
   const [rFrom, setRFrom] = useState(localToday(TZ));
   const [rTo, setRTo] = useState(localToday(TZ));
+  const [showRep, setShowRep] = useState(false);
 
   const rcv = useMemo(() => {
     const r = RCV_RANGES.find((x) => x.key === rcvKey)!;
@@ -183,6 +184,36 @@ function Dashboard({ items, reqs, dispatches, reports, profile }: { items: ItemW
     return { total, lines: rows.length, grns: grns.size };
   }, [reports, rcvKey]);
 
+  // Shared report data for both the on-screen report and the printable version.
+  const rep = useMemo(() => {
+    const from = rFrom <= rTo ? rFrom : rTo;
+    const to = rFrom <= rTo ? rTo : rFrom;
+    const label = from === to ? from : `${from} → ${to}`;
+    const inRange = (ts: string | null | undefined) => { if (!ts) return false; const d = new Date(ts).toLocaleDateString("en-CA", { timeZone: TZ }); return d >= from && d <= to; };
+    const receipts = reports.filter((r) => r.type === "Receipt" && (r.location ?? "WH") === "WH" && inRange(r.ts));
+    const rcvTotal = receipts.reduce((s, r) => s + (r.total ?? 0), 0);
+    const disp = dispatches.filter((d) => inRange(d.dispatched_at ?? d.created_at));
+    const rqs = reqs.filter((r) => inRange(r.created_at) || inRange(r.decided_at) || inRange(r.ready_at) || inRange(r.collected_at));
+    const inv = [...items].sort((a, b) => a.name.localeCompare(b.name));
+    const oos = inv.filter((i) => i.wh_qty <= 0);
+    const invValue = inv.reduce((s, i) => s + i.wh_value, 0);
+    const priceMap = new Map(items.map((i) => [i.id, i.unit_price ?? 0]));
+    const dispBranches = [...new Set(disp.map((d) => d.to_branch))].sort();
+    let dispTotal = 0;
+    const dispGroups = dispBranches.map((br) => {
+      const ds = disp.filter((d) => d.to_branch === br);
+      let brTotal = 0;
+      const lines = ds.flatMap((d) => d.dispatch_lines.map((l) => {
+        const price = priceMap.get(l.item_id) ?? 0; const val = price * l.qty; brTotal += val;
+        return { dn: d.dn || d.ref, name: l.items?.name ?? "", qty: l.qty, price, val };
+      }));
+      dispTotal += brTotal;
+      const heads = ds.map((d) => `${d.dn || d.ref} (${d.received_by || "—"}, ${d.status})`).join("; ");
+      return { br, heads, lines, brTotal };
+    });
+    return { from, to, label, receipts, rcvTotal, disp, rqs, inv, oos, invValue, dispGroups, dispTotal };
+  }, [rFrom, rTo, reports, dispatches, reqs, items]);
+
   const tiles = [
     ["Warehouse stock value", money(whValue)],
     ["Items to order", String(items.filter((i) => i.low).length)],
@@ -191,40 +222,17 @@ function Dashboard({ items, reqs, dispatches, reports, profile }: { items: ItemW
   ];
 
   function printDayReport() {
-    const from = rFrom <= rTo ? rFrom : rTo;
-    const to = rFrom <= rTo ? rTo : rFrom;
-    const label = from === to ? from : `${from} → ${to}`;
-    const inRange = (ts: string | null | undefined) => { if (!ts) return false; const d = new Date(ts).toLocaleDateString("en-CA", { timeZone: TZ }); return d >= from && d <= to; };
+    const { label, receipts, rcvTotal, disp, rqs, inv, oos, invValue, dispGroups, dispTotal } = rep;
     const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
     const rs = (n: number) => "Rs " + Math.round(n).toLocaleString();
-
-    const receipts = reports.filter((r) => r.type === "Receipt" && (r.location ?? "WH") === "WH" && inRange(r.ts));
-    const rcvTotal = receipts.reduce((s, r) => s + (r.total ?? 0), 0);
-    const disp = dispatches.filter((d) => inRange(d.dispatched_at ?? d.created_at));
-    const rqs = reqs.filter((r) => inRange(r.created_at) || inRange(r.decided_at) || inRange(r.ready_at) || inRange(r.collected_at));
-    const inv = [...items].sort((a, b) => a.name.localeCompare(b.name));
-    const oos = inv.filter((i) => i.wh_qty <= 0);
-    const invValue = inv.reduce((s, i) => s + i.wh_value, 0);
 
     const rcvRows = receipts.length
       ? receipts.map((r) => `<tr><td>${esc(r.ref)}</td><td>${esc(r.items?.name)}</td><td class="n">${num(r.qty ?? 0)}</td><td class="n">${r.unit_price != null ? rs(r.unit_price) : "—"}</td><td class="n">${r.total != null ? rs(r.total) : "—"}</td><td>${esc(r.vendor || r.supplier || "—")}</td><td>${esc(r.by_user || "—")}</td></tr>`).join("")
       : `<tr><td colspan="7" class="empty">No warehouse receivings in this range.</td></tr>`;
-    const priceMap = new Map(items.map((i) => [i.id, i.unit_price ?? 0]));
-    const dispBranches = [...new Set(disp.map((d) => d.to_branch))].sort();
-    let dispTotal = 0;
-    const dispRows = dispBranches.length
-      ? dispBranches.map((br) => {
-          const ds = disp.filter((d) => d.to_branch === br);
-          let brTotal = 0;
-          const lines = ds.flatMap((d) => d.dispatch_lines.map((l) => {
-            const price = priceMap.get(l.item_id) ?? 0;
-            const val = price * l.qty;
-            brTotal += val;
-            return `<tr><td>${esc(d.dn || d.ref)}</td><td>${esc(l.items?.name)}</td><td class="n">${num(l.qty)}</td><td class="n">${rs(price)}</td><td class="n">${rs(val)}</td></tr>`;
-          })).join("");
-          dispTotal += brTotal;
-          const heads = ds.map((d) => `${esc(d.dn || d.ref)} (${esc(d.received_by || "—")}, ${esc(d.status)})`).join("; ");
-          return `<tr class="grp"><td colspan="5">${esc(br)} · ${heads}</td></tr>${lines}<tr class="sub"><td colspan="4">${esc(br)} subtotal</td><td class="n">${rs(brTotal)}</td></tr>`;
+    const dispRows = dispGroups.length
+      ? dispGroups.map((g) => {
+          const lines = g.lines.map((l) => `<tr><td>${esc(l.dn)}</td><td>${esc(l.name)}</td><td class="n">${num(l.qty)}</td><td class="n">${rs(l.price)}</td><td class="n">${rs(l.val)}</td></tr>`).join("");
+          return `<tr class="grp"><td colspan="5">${esc(g.br)} · ${esc(g.heads)}</td></tr>${lines}<tr class="sub"><td colspan="4">${esc(g.br)} subtotal</td><td class="n">${rs(g.brTotal)}</td></tr>`;
         }).join("")
       : `<tr><td colspan="5" class="empty">No dispatches in this range.</td></tr>`;
     const rqRows = rqs.length
@@ -304,11 +312,102 @@ tr.grp td{background:#eef2ff;font-weight:700} tr.sub td{background:#fafafa;font-
             <span className="sub">to</span>
             <input type="date" value={rTo} max={localToday(TZ)} onChange={(e) => setRTo(e.target.value)}
               style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid var(--line)", fontWeight: 600 }} />
-            <button className="btn" onClick={printDayReport}><FileText size={15} /> Print report</button>
+            <button className="btn sec" onClick={() => setShowRep((v) => !v)}><FileText size={15} /> {showRep ? "Hide report" : "View report"}</button>
+            <button className="btn" onClick={printDayReport}><Printer size={15} /> Print report</button>
           </div>
         </div>
-        <div style={{ padding: "12px 18px" }} className="sub">Prints everything for the chosen day or date range — warehouse receivings &amp; expenses, branch-wise dispatches with prices, requisitions (requester, approver, dispatcher, admin), plus current warehouse inventory and out-of-stock items. Leave both dates the same for a single day.</div>
+        <div style={{ padding: "12px 18px" }} className="sub">View or print everything for the chosen day or date range — warehouse receivings &amp; expenses, branch-wise dispatches with prices, requisitions (requester, approver, dispatcher, admin), plus current warehouse inventory and out-of-stock items. Leave both dates the same for a single day.</div>
       </div>
+
+      {showRep && (
+        <div className="panel" style={{ marginBottom: 14 }}>
+          <div className="ph" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+            <h3>Report · {rep.label}</h3>
+            <button className="btn sm sec" onClick={printDayReport}><Printer size={13} /> Print</button>
+          </div>
+          <div className="kpis" style={{ padding: "12px 16px 4px" }}>
+            {([
+              ["Warehouse receiving", money(rep.rcvTotal)],
+              ["Receiving lines", String(rep.receipts.length)],
+              ["Dispatches", String(rep.disp.length)],
+              ["Dispatched value", money(rep.dispTotal)],
+              ["Inventory value (now)", money(rep.invValue)],
+              ["Out of stock", String(rep.oos.length)],
+            ] as [string, string][]).map(([l, v]) => <div className="kpi" key={l}><div className="lab">{l}</div><div className="val" style={{ fontSize: 18 }}>{v}</div></div>)}
+          </div>
+
+          <div style={{ padding: "6px 16px 2px" }}><h4 style={{ margin: "10px 0 4px" }}>Warehouse receivings &amp; expenses</h4></div>
+          <div className="tablewrap" style={{ maxHeight: "40vh" }}>
+            <table>
+              <thead><tr><th>GRN</th><th>Item</th><th className="num">Qty</th><th className="num">Unit price</th><th className="num">Total</th><th>Vendor</th><th>Received by</th></tr></thead>
+              <tbody>
+                {rep.receipts.length === 0 ? <tr><td colSpan={7}><div className="empty">No warehouse receivings in this range.</div></td></tr> :
+                  rep.receipts.map((r, i) => (
+                    <tr key={i}><td className="mono sub">{r.ref}</td><td className="strong">{r.items?.name}</td><td className="num">{num(r.qty ?? 0)}</td><td className="num">{r.unit_price != null ? money(r.unit_price) : "—"}</td><td className="num">{r.total != null ? money(r.total) : "—"}</td><td className="sub">{r.vendor || r.supplier || "—"}</td><td className="sub">{r.by_user || "—"}</td></tr>
+                  ))}
+              </tbody>
+              {rep.receipts.length > 0 && <tfoot><tr><td colSpan={4} className="num strong">Total received</td><td className="num strong">{money(rep.rcvTotal)}</td><td colSpan={2} /></tr></tfoot>}
+            </table>
+          </div>
+
+          <div style={{ padding: "6px 16px 2px" }}><h4 style={{ margin: "14px 0 4px" }}>Branch-wise dispatch</h4></div>
+          <div className="tablewrap" style={{ maxHeight: "40vh" }}>
+            <table>
+              <thead><tr><th>DN</th><th>Item</th><th className="num">Qty</th><th className="num">Unit price</th><th className="num">Value</th></tr></thead>
+              <tbody>
+                {rep.dispGroups.length === 0 ? <tr><td colSpan={5}><div className="empty">No dispatches in this range.</div></td></tr> :
+                  rep.dispGroups.map((g) => (
+                    <Fragment key={g.br}>
+                      <tr><td colSpan={5} className="strong" style={{ background: "var(--chip, #eef2ff)" }}>{g.br} · {g.heads}</td></tr>
+                      {g.lines.map((l, i) => (
+                        <tr key={i}><td className="sub">{l.dn}</td><td>{l.name}</td><td className="num">{num(l.qty)}</td><td className="num">{money(l.price)}</td><td className="num">{money(l.val)}</td></tr>
+                      ))}
+                      <tr><td colSpan={4} className="num strong">{g.br} subtotal</td><td className="num strong">{money(g.brTotal)}</td></tr>
+                    </Fragment>
+                  ))}
+              </tbody>
+              {rep.dispGroups.length > 0 && <tfoot><tr><td colSpan={4} className="num strong">Total dispatched (value)</td><td className="num strong">{money(rep.dispTotal)}</td></tr></tfoot>}
+            </table>
+          </div>
+
+          <div style={{ padding: "6px 16px 2px" }}><h4 style={{ margin: "14px 0 4px" }}>Requisitions</h4></div>
+          <div className="tablewrap" style={{ maxHeight: "40vh" }}>
+            <table>
+              <thead><tr><th>Ref</th><th>Branch</th><th>Requester</th><th>Approved by</th><th>Dispatcher</th><th>Readied by</th><th>Status</th></tr></thead>
+              <tbody>
+                {rep.rqs.length === 0 ? <tr><td colSpan={7}><div className="empty">No requisition activity in this range.</div></td></tr> :
+                  rep.rqs.map((r) => (
+                    <tr key={r.id}><td className="mono sub">{r.ref}</td><td>{r.branch}</td><td className="sub">{r.raised_by || "—"}</td><td className="sub">{r.decided_by || "—"}</td><td className="sub">{r.prepared_by || "—"}</td><td className="sub">{r.ready_by || "—"}</td><td><Badge tone={statusTone(r.status) as "amber"}>{r.status}</Badge></td></tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div style={{ padding: "6px 16px 2px" }}><h4 style={{ margin: "14px 0 4px" }}>Warehouse inventory (as of now)</h4></div>
+          <div className="tablewrap" style={{ maxHeight: "44vh" }}>
+            <table>
+              <thead><tr><th>Item</th><th>SKU</th><th className="num">In warehouse</th><th className="num">Value</th></tr></thead>
+              <tbody>
+                {rep.inv.map((i) => (
+                  <tr key={i.id}><td className="strong">{i.name}</td><td className="mono sub">{i.sku}</td><td className="num">{num(i.wh_qty)} {i.packaging ?? ""}</td><td className="num">{money(i.wh_value)}</td></tr>
+                ))}
+              </tbody>
+              <tfoot><tr><td colSpan={3} className="num strong">Total inventory value</td><td className="num strong">{money(rep.invValue)}</td></tr></tfoot>
+            </table>
+          </div>
+
+          <div style={{ padding: "6px 16px 2px" }}><h4 style={{ margin: "14px 0 4px" }}>Out of stock</h4></div>
+          <div className="tablewrap" style={{ maxHeight: "36vh", marginBottom: 6 }}>
+            <table>
+              <thead><tr><th>Item</th><th>SKU</th><th>Supplier / brand</th></tr></thead>
+              <tbody>
+                {rep.oos.length === 0 ? <tr><td colSpan={3}><div className="empty">Nothing out of stock.</div></td></tr> :
+                  rep.oos.map((i) => <tr key={i.id}><td className="strong">{i.name}</td><td className="mono sub">{i.sku}</td><td className="sub">{i.company || "—"}</td></tr>)}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
       <div className="grid2">
         <div className="panel">
           <div className="ph"><h3>Items to re-order</h3></div>

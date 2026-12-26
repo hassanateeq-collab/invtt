@@ -91,7 +91,7 @@ export function BranchApp({ profile }: { profile: Profile }) {
       {tab === "inventory" && <DailyInventory stock={stock} items={items} received={receivedToday} inv={inv} branch={branch} today={today} onChanged={refresh} flash={flash} onGoOrder={() => setTab("stock")} canOrder={canOrder} orderReason={orderReason} />}
       {tab === "stock" && <MyStock stock={stock} items={items} dispatches={dispatches} reqs={reqs} canOrder={canOrder} orderReason={orderReason} onChanged={refresh} flash={flash} />}
       {tab === "requisitions" && <MyRequisitions reqs={reqs} unread={unread} onChat={openChat} />}
-      {tab === "incoming" && <Incoming dispatches={dispatches} onChanged={refresh} flash={flash} />}
+      {tab === "incoming" && <Incoming dispatches={dispatches} reqs={reqs} onChanged={refresh} flash={flash} />}
       {chat && <ReqChat reqId={chat.id} reqRef={chat.ref} role={profile.role} canPost={chat.canPost} lockedReason={chat.lockedReason} onClose={() => { setChat(null); refresh(); }} />}
       <Toast msg={toast} />
     </Shell>
@@ -279,16 +279,24 @@ function MyRequisitions({ reqs, unread, onChat }: { reqs: Requisition[]; unread:
   );
 }
 
-function Incoming({ dispatches, onChanged, flash }: { dispatches: Dispatch[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
+function Incoming({ dispatches, reqs, onChanged, flash }: { dispatches: Dispatch[]; reqs: Requisition[]; onChanged: () => Promise<void>; flash: (m: string) => void }) {
   const [busy, setBusy] = useState(false);
+  const [printDN, setPrintDN] = useState<Dispatch | null>(null);
   const rows = dispatches.filter((d) => d.status !== "Requested");
   async function recv(id: string) { setBusy(true); try { await dispatchReceive(id); flash("Received into stock"); await onChanged(); } catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); } }
+  if (printDN) return <DNDocument d={printDN} req={reqs.find((r) => r.id === printDN.requisition_id) ?? null} onBack={() => setPrintDN(null)} />;
   if (rows.length === 0) return <div className="panel"><div className="empty">Nothing incoming.</div></div>;
   return (
     <>
       {rows.map((d) => (
         <div className="panel" key={d.id}>
-          <div className="ph"><h3>{d.dn ?? d.ref}</h3><Badge tone={dispTone(d.status) as "indigo"}>{d.status}</Badge></div>
+          <div className="ph">
+            <h3>{d.dn ?? d.ref}</h3>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button className="btn sm sec" title="Print this dispatch note" onClick={() => setPrintDN(d)}><Printer size={13} /> Print</button>
+              <Badge tone={dispTone(d.status) as "indigo"}>{d.status}</Badge>
+            </div>
+          </div>
           <div style={{ padding: "12px 18px" }}>
             {d.dispatch_lines.map((l) => <div className="dnrow" key={l.id}><span>{l.items?.name}</span><b>{num(l.qty)}</b></div>)}
             {d.status === "In transit" && <button className="btn" style={{ marginTop: 12 }} disabled={busy} onClick={() => recv(d.id)}><Check size={15} /> Receive into stock</button>}
