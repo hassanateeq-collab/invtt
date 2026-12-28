@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { Store, Boxes, Target, Check, ShoppingCart, CheckCircle2 } from "lucide-react";
+import { Store, Boxes, Target, Check, ShoppingCart, CheckCircle2, ChevronDown, ChevronRight } from "lucide-react";
 import type { Profile, Notification, RiderMarketRow, RiderDtbRow } from "@/lib/types";
 import { fetchRiderMarket, fetchRiderDtb, riderTargetSet, riderMarkBought, fetchNotifications, notificationsMarkSeen, signOut } from "@/lib/api";
 import { num, money, fmtDate, Badge, Toast, NotifBell, InstallApp } from "@/lib/ui";
@@ -74,6 +74,8 @@ export function RiderApp({ profile }: { profile: Profile }) {
 }
 
 function MarketView({ rows, onToggle, onBought }: { rows: RiderMarketRow[]; onToggle: (r: RiderMarketRow) => void; onBought: (r: RiderMarketRow) => void }) {
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggleOpen = (mkt: string) => setOpen((s) => { const n = new Set(s); if (n.has(mkt)) n.delete(mkt); else n.add(mkt); return n; });
   const byMarket = useMemo(() => {
     const m = new Map<string, RiderMarketRow[]>();
     rows.forEach((r) => { const a = m.get(r.market) ?? []; a.push(r); m.set(r.market, a); });
@@ -86,16 +88,19 @@ function MarketView({ rows, onToggle, onBought }: { rows: RiderMarketRow[]; onTo
       {byMarket.map(([mkt, items]) => {
         const total = items.reduce((s, r) => s + r.amount, 0);
         const targeted = items.filter((r) => r.targeted).length;
+        const isOpen = open.has(mkt);
         return (
           <div className="panel" key={mkt} style={{ marginBottom: 14 }}>
-            <div className="ph">
+            <button type="button" onClick={() => toggleOpen(mkt)} className="ph"
+              style={{ width: "100%", background: "none", border: "none", cursor: "pointer", textAlign: "left" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                {isOpen ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
                 <ShoppingCart size={18} /><h3>{mkt}</h3>
                 <span className="sub2">{items.length} item{items.length === 1 ? "" : "s"}{targeted ? ` · ${targeted} targeted` : ""}</span>
               </div>
               <Badge tone="indigo">≈ {money(total)}</Badge>
-            </div>
-            <div className="tablewrap">
+            </button>
+            {isOpen && <div className="tablewrap">
               <table>
                 <thead><tr><th>Item</th><th className="num">In WH</th><th className="num">Buy qty</th><th className="num">Approx cost</th><th className="num">Actions</th></tr></thead>
                 <tbody>
@@ -124,7 +129,7 @@ function MarketView({ rows, onToggle, onBought }: { rows: RiderMarketRow[]; onTo
                   ))}
                 </tbody>
               </table>
-            </div>
+            </div>}
           </div>
         );
       })}
