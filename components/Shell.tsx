@@ -4,7 +4,7 @@ import { useState, useEffect, type ReactNode } from "react";
 import { cx } from "@/lib/ui";
 import { fetchWarehouseOpen } from "@/lib/api";
 
-const WH_CLOSED_MSG = "⚠ Warehouse is closed";
+const WH_CLOSED_MSG = "⚠ Warehouse is closed — please wait until the next opening";
 
 export interface NavItem { key: string; label: string; icon: ReactNode; count?: number; warn?: boolean; }
 export interface NavGroup { group: string; items: NavItem[]; }
@@ -86,7 +86,7 @@ export function Shell({ brandSub, groups, active, onNav, whoName, whoSub, onSign
           </button>
         </div>
         {whOpen === false && (
-          <div className="whbar" role="status"><div className="whbar-track"><span>{WH_CLOSED_MSG}</span><span>{WH_CLOSED_MSG}</span></div></div>
+          <div className="whbar" role="status"><span>{WH_CLOSED_MSG}</span></div>
         )}
         <div className="content">{children}</div>
       </div>
