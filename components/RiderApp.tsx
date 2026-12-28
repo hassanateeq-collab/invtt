@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { Store, Boxes, Target, Check, ShoppingCart } from "lucide-react";
+import { Store, Boxes, Target, Check, ShoppingCart, CheckCircle2 } from "lucide-react";
 import type { Profile, Notification, RiderMarketRow, RiderDtbRow } from "@/lib/types";
-import { fetchRiderMarket, fetchRiderDtb, riderTargetSet, fetchNotifications, notificationsMarkSeen, signOut } from "@/lib/api";
+import { fetchRiderMarket, fetchRiderDtb, riderTargetSet, riderMarkBought, fetchNotifications, notificationsMarkSeen, signOut } from "@/lib/api";
 import { num, money, fmtDate, Badge, Toast, NotifBell, InstallApp } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 
@@ -42,6 +42,12 @@ export function RiderApp({ profile }: { profile: Profile }) {
     setMarket((s) => s.map((x) => x.item_id === r.item_id ? { ...x, targeted: !x.targeted } : x));
     try { await riderTargetSet(r.item_id, !r.targeted); } catch (e) { alert(e instanceof Error ? e.message : "Failed"); await refresh(); }
   }
+  async function toggleBought(r: RiderMarketRow) {
+    const on = !r.bought;
+    setMarket((s) => s.map((x) => x.item_id === r.item_id ? { ...x, bought: on, targeted: x.targeted || on } : x));
+    try { await riderMarkBought(r.item_id, on); if (on) flash("Marked bought — admin notified"); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); await refresh(); }
+  }
 
   const groups: NavGroup[] = [
     { group: "Buying", items: [
@@ -60,14 +66,14 @@ export function RiderApp({ profile }: { profile: Profile }) {
     <Shell brandSub="Rider" groups={groups} active={tab} onNav={(k) => setTab(k as Tab)}
       whoName={profile.full_name ?? "Rider"} whoSub={profile.email ?? "Purchasing"} onSignOut={() => signOut()}
       title={TITLES[tab]} topRight={bell}>
-      {tab === "market" && <MarketView rows={market} onToggle={toggleTarget} />}
+      {tab === "market" && <MarketView rows={market} onToggle={toggleTarget} onBought={toggleBought} />}
       {tab === "dtb" && <DtbView rows={dtb} />}
       <Toast msg={toast} />
     </Shell>
   );
 }
 
-function MarketView({ rows, onToggle }: { rows: RiderMarketRow[]; onToggle: (r: RiderMarketRow) => void }) {
+function MarketView({ rows, onToggle, onBought }: { rows: RiderMarketRow[]; onToggle: (r: RiderMarketRow) => void; onBought: (r: RiderMarketRow) => void }) {
   const byMarket = useMemo(() => {
     const m = new Map<string, RiderMarketRow[]>();
     rows.forEach((r) => { const a = m.get(r.market) ?? []; a.push(r); m.set(r.market, a); });
@@ -76,7 +82,7 @@ function MarketView({ rows, onToggle }: { rows: RiderMarketRow[]; onToggle: (r: 
   if (rows.length === 0) return <div className="panel"><div className="empty">Nothing to buy right now. Items appear here when they drop to their reorder point (and have a market set).</div></div>;
   return (
     <>
-      <div className="hint">Items that have hit their benchmark, grouped by <b>market</b>. Each shows the quantity to buy and the approximate cost. Tap <b>Target</b> on the ones you&apos;ll pick up — they clear automatically once received into the warehouse.</div>
+      <div className="hint">Items that have hit their benchmark, grouped by <b>market</b>. Tap <b>Target</b> on the ones you&apos;ll pick up, then <b>Done</b> once you&apos;ve bought it — the admin is notified. Buying does <b>not</b> change stock; the admin receives it into the warehouse, which clears it from here.</div>
       {byMarket.map(([mkt, items]) => {
         const total = items.reduce((s, r) => s + r.amount, 0);
         const targeted = items.filter((r) => r.targeted).length;
@@ -91,19 +97,28 @@ function MarketView({ rows, onToggle }: { rows: RiderMarketRow[]; onToggle: (r: 
             </div>
             <div className="tablewrap">
               <table>
-                <thead><tr><th>Item</th><th className="num">In WH</th><th className="num">Buy qty</th><th className="num">Approx cost</th><th className="num">Target</th></tr></thead>
+                <thead><tr><th>Item</th><th className="num">In WH</th><th className="num">Buy qty</th><th className="num">Approx cost</th><th className="num">Actions</th></tr></thead>
                 <tbody>
                   {items.map((r) => (
-                    <tr key={r.item_id} style={r.targeted ? { background: "var(--chip, #eef2ff)" } : undefined}>
+                    <tr key={r.item_id} style={r.bought ? { background: "var(--green-50, #ecfdf5)" } : r.targeted ? { background: "var(--chip, #eef2ff)" } : undefined}>
                       <td className="strong">{r.name}<div className="sub">{[r.company, [r.packaging, r.pack_size].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}</div></td>
                       <td className="num sub">{num(r.in_wh)}</td>
                       <td className="num strong">{num(r.buy_qty)} {r.packaging ?? ""}</td>
                       <td className="num">{money(r.amount)}</td>
                       <td className="num">
-                        <button className={"btn sm " + (r.targeted ? "" : "sec")} onClick={() => onToggle(r)}
-                          style={r.targeted ? { background: "var(--green)", borderColor: "var(--green)", color: "#fff" } : undefined}>
-                          {r.targeted ? <><Check size={13} /> Targeted</> : <><Target size={13} /> Target</>}
-                        </button>
+                        <div style={{ display: "inline-flex", gap: 6, justifyContent: "flex-end" }}>
+                          {!r.bought && (
+                            <button className={"btn sm " + (r.targeted ? "" : "sec")} onClick={() => onToggle(r)}
+                              style={r.targeted ? { background: "var(--brand, #4f46e5)", borderColor: "var(--brand, #4f46e5)", color: "#fff" } : undefined}>
+                              {r.targeted ? <><Check size={13} /> Targeted</> : <><Target size={13} /> Target</>}
+                            </button>
+                          )}
+                          <button className={"btn sm " + (r.bought ? "" : "sec")} onClick={() => onBought(r)}
+                            title={r.bought ? "Bought — admin notified. Tap to undo." : "Mark as bought — notifies admin"}
+                            style={r.bought ? { background: "var(--green)", borderColor: "var(--green)", color: "#fff" } : undefined}>
+                            {r.bought ? <><CheckCircle2 size={13} /> Bought</> : <><Check size={13} /> Done</>}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

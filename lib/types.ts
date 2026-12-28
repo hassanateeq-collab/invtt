@@ -411,6 +411,7 @@ export interface RiderMarketRow {
   buy_qty: number;
   amount: number;
   targeted: boolean;
+  bought: boolean;
 }
 export interface RiderDtbRow {
   item_id: string;

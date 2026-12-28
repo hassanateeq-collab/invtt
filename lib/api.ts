@@ -307,6 +307,7 @@ export const branchBenchmarkSave = (lines: { item_id: string; branch: string; qt
 export const fetchRiderMarket = () => rpc<RiderMarketRow[]>("rider_market", {});
 export const fetchRiderDtb = () => rpc<RiderDtbRow[]>("rider_dtb", {});
 export const riderTargetSet = (itemId: string, on: boolean) => rpc<void>("rider_target_set", { p_item: itemId, p_on: on });
+export const riderMarkBought = (itemId: string, on: boolean) => rpc<void>("rider_mark_bought", { p_item: itemId, p_on: on });
 export async function fetchPurchaseOrder(): Promise<PurchaseRow[]> {
   const { data, error } = await supabase.from("v_purchase_order").select("*").order("name");
   if (error) throw new Error(error.message);
