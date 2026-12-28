@@ -2236,6 +2236,7 @@ function UserModal({ user, branches, onClose, onSaved }: { user?: UserRow; branc
           <option value="dispatcher">Dispatcher (warehouse)</option>
           <option value="approver">Admin (Approver)</option>
           <option value="accounts">Accounts</option>
+          <option value="rider">Rider (purchasing)</option>
           <option value="admin">Admin</option>
         </select></div>
         {needsBranch && <div className="field"><label>Branch</label><select value={f.branch} onChange={(e) => set("branch", e.target.value)}>{branches.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</select></div>}

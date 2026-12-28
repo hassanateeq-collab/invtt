@@ -1,4 +1,4 @@
-export type Role = "admin" | "branch" | "fnb" | "approver" | "receiver" | "accounts" | "dispatcher" | "housekeeping";
+export type Role = "admin" | "branch" | "fnb" | "approver" | "receiver" | "accounts" | "dispatcher" | "housekeeping" | "rider";
 
 export interface Notification {
   id: string;
@@ -395,4 +395,34 @@ export interface BranchBenchmark {
   item_id: string;
   branch: string;
   qty: number;
+}
+
+export interface RiderMarketRow {
+  item_id: string;
+  sku: string;
+  name: string;
+  company: string | null;
+  market: string;
+  packaging: string | null;
+  pack_size: string | null;
+  in_wh: number;
+  monthly_qty: number;
+  unit_price: number;
+  buy_qty: number;
+  amount: number;
+  targeted: boolean;
+}
+export interface RiderDtbRow {
+  item_id: string;
+  sku: string;
+  name: string;
+  company: string | null;
+  market: string | null;
+  unit_price: number;
+  branch: string;
+  qty: number;
+  ref: string;
+  raised_by: string | null;
+  status: string;
+  created_at: string;
 }

@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, OrderItem, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, BranchConsumptionRow, ReqMessage, Batch, DtbCostRow, DtbCostDetail, BranchBenchmark } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, OrderItem, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, BranchConsumptionRow, ReqMessage, Batch, DtbCostRow, DtbCostDetail, BranchBenchmark, RiderMarketRow, RiderDtbRow } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -303,6 +303,10 @@ export const benchmarkSave = (lines: { item_id: string; monthly_qty: number; reo
 export const fetchBranchBenchmarks = () => rpc<BranchBenchmark[]>("branch_benchmark_list", {});
 export const branchBenchmarkSave = (lines: { item_id: string; branch: string; qty: number }[]) =>
   rpc<void>("branch_benchmark_save", { p_lines: lines });
+// Rider: items that hit benchmark (with a market set) + DTB requests + target marking.
+export const fetchRiderMarket = () => rpc<RiderMarketRow[]>("rider_market", {});
+export const fetchRiderDtb = () => rpc<RiderDtbRow[]>("rider_dtb", {});
+export const riderTargetSet = (itemId: string, on: boolean) => rpc<void>("rider_target_set", { p_item: itemId, p_on: on });
 export async function fetchPurchaseOrder(): Promise<PurchaseRow[]> {
   const { data, error } = await supabase.from("v_purchase_order").select("*").order("name");
   if (error) throw new Error(error.message);
