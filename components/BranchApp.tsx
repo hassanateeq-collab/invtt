@@ -8,7 +8,7 @@ import {
   fetchConfig, fetchBranchInventory, branchInventorySubmit,
   fetchNotifications, notificationsMarkSeen, fetchReqUnread,
 } from "@/lib/api";
-import { num, fmtDate, Modal, Badge, Toast, windowOpen, reqWindowText, localToday, ReqTimeline, NotifBell, InstallApp, itemLineMeta, ChatButton, ReqChat } from "@/lib/ui";
+import { num, money, fmtDate, Modal, Badge, Toast, windowOpen, reqWindowText, localToday, ReqTimeline, NotifBell, InstallApp, itemLineMeta, ChatButton, ReqChat } from "@/lib/ui";
 import { Shell, type NavGroup } from "@/components/Shell";
 import { DNDocument } from "@/components/AdminApp";
 
@@ -174,14 +174,18 @@ function MyStock({ stock, items, dispatches, reqs, canOrder, orderReason, onChan
         <button className="btn" disabled={!canOrder} title={canOrder ? "" : orderReason} onClick={() => setRequest(true)}><Send size={15} /> Request stock</button>
       </div>
       <div className="panel">
-        <div className="tablewrap">
+        <div className="tablewrap" style={{ overflow: "auto" }}>
           {rows.length === 0 ? <div className="empty">No stock yet — raise a requisition to pull from the warehouse.</div> : (
-            <table>
-              <thead><tr><th>Item</th><th>Packaging</th><th className="num">On hand</th><th>Status</th></tr></thead>
+            <table style={{ minWidth: 860, whiteSpace: "nowrap" }}>
+              <thead><tr><th>Item</th><th>Company</th><th>Vendor</th><th>Category</th><th>Packaging</th><th className="num">Price</th><th className="num">On hand</th><th>Status</th></tr></thead>
               <tbody>{rows.map((s) => (
                 <tr key={s.item_id}>
                   <td className="strong">{s.name}<div className="sub">{s.sku}</div></td>
-                  <td className="sub">{s.packaging ?? "—"}</td>
+                  <td className="sub">{s.company ?? "—"}</td>
+                  <td className="sub">{s.vendor ?? "—"}</td>
+                  <td className="sub">{s.category ?? "—"}</td>
+                  <td className="sub">{s.packaging ?? "—"} {s.pack_size ?? ""}</td>
+                  <td className="num sub">{money(s.unit_price)}</td>
                   <td className="num"><span className={"stockcell" + (s.low ? " low" : s.qty === 0 ? " zero" : "")}>{num(s.qty)}</span></td>
                   <td>{s.low ? <Badge tone="red">Low</Badge> : <Badge tone="green">OK</Badge>}</td>
                 </tr>

@@ -957,9 +957,11 @@ function RequisitionsTab({ reqs, dispatches, items, unread, onChat, onChanged, f
   const dispFor = (reqId: string) => dispatches.find((d) => d.requisition_id === reqId) ?? null;
   function printReq(r: Requisition, d: Dispatch | null) {
     const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+    const reqTotal = r.requisition_lines.reduce((t, l) => t + (l.items?.unit_price ?? 0) * l.qty, 0);
     const rowsHtml = r.requisition_lines.length
-      ? r.requisition_lines.map((l) => `<tr><td>${esc(l.items?.name)}</td><td>${esc([l.items?.company, [l.items?.packaging, l.items?.pack_size].filter(Boolean).join(" ")].filter(Boolean).join(" · "))}</td><td class="n">${num(l.qty)}</td></tr>`).join("")
-      : `<tr><td colspan="3" class="empty">No items — note only.</td></tr>`;
+      ? r.requisition_lines.map((l) => `<tr><td>${esc(l.items?.name)}</td><td>${esc([l.items?.company, [l.items?.packaging, l.items?.pack_size].filter(Boolean).join(" ")].filter(Boolean).join(" · "))}</td><td class="n">${num(l.qty)}</td><td class="n">${esc(money(l.items?.unit_price))}</td><td class="n">${esc(money((l.items?.unit_price ?? 0) * l.qty))}</td></tr>`).join("")
+        + `<tr><td colspan="4" class="n"><b>Total</b></td><td class="n"><b>${esc(money(reqTotal))}</b></td></tr>`
+      : `<tr><td colspan="5" class="empty">No items — note only.</td></tr>`;
     const info = (lab: string, val: string | null | undefined) => val ? `<div class="kv"><span>${esc(lab)}</span><b>${esc(val)}</b></div>` : "";
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(r.ref)}</title>
 <style>
@@ -982,7 +984,7 @@ th{background:#f3f4f6;font-size:11px;text-transform:uppercase;letter-spacing:.03
   ${info("Collected / received by", d?.received_by)}
   ${info("DN", d?.dn)}
 </div>
-<table><thead><tr><th>Item</th><th>Details</th><th class="n">Qty</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+<table><thead><tr><th>Item</th><th>Details</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Amount</th></tr></thead><tbody>${rowsHtml}</tbody></table>
 ${r.note ? `<div class="note"><b>Note / missing items:</b> ${esc(r.note)}</div>` : ""}
 ${r.status === "Rejected" && r.reject_reason ? `<div class="note" style="border-left-color:#dc2626"><b>Rejected:</b> ${esc(r.reject_reason)}</div>` : ""}
 <script>window.onload=function(){setTimeout(function(){window.print()},200)}</script>
@@ -1246,11 +1248,13 @@ export function DNDocument({ d, req, onBack }: { d: Dispatch; req: Requisition |
           <div><div className="sub">Collected by</div><div className="strong">{d.received_by ?? "—"}</div></div>
         </div>
         <table>
-          <thead><tr><th>#</th><th>Item</th><th>Packaging</th><th className="num">Qty</th></tr></thead>
+          <thead><tr><th>#</th><th>Item</th><th>Packaging</th><th className="num">Qty</th><th className="num">Price</th><th className="num">Amount</th></tr></thead>
           <tbody>{d.dispatch_lines.map((l, i) => (
             <tr key={l.id}><td className="sub">{i + 1}</td><td className="strong">{l.items?.name}<div className="sub">{l.items?.sku}{batchText(l.batch_alloc) ? ` · 🏷 ${batchText(l.batch_alloc)}` : ""}</div></td>
-              <td className="sub">{l.items?.packaging ?? "—"}</td><td className="num strong">{num(l.qty)}</td></tr>
+              <td className="sub">{l.items?.packaging ?? "—"}</td><td className="num strong">{num(l.qty)}</td>
+              <td className="num sub">{money(l.items?.unit_price)}</td><td className="num strong">{money((l.items?.unit_price ?? 0) * l.qty)}</td></tr>
           ))}</tbody>
+          <tfoot><tr><td colSpan={5} className="num strong">Total</td><td className="num strong">{money(d.dispatch_lines.reduce((t, l) => t + (l.items?.unit_price ?? 0) * l.qty, 0))}</td></tr></tfoot>
         </table>
         {d.remarks && <div className="sub" style={{ marginTop: 12 }}>Remarks: {d.remarks}</div>}
         <div style={{ marginTop: 34, fontWeight: 700, fontSize: 13 }}>Signatures</div>

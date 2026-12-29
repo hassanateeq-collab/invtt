@@ -51,14 +51,14 @@ export async function fetchStock(location?: string): Promise<StockRow[]> {
   return (data ?? []) as StockRow[];
 }
 const REQ_SELECT =
-  "*, requisition_lines(*, items(sku,name,packaging,pack_size,company,vendor,category))";
+  "*, requisition_lines(*, items(sku,name,packaging,pack_size,company,vendor,category,unit_price))";
 export async function fetchRequisitions(): Promise<Requisition[]> {
   const { data, error } = await supabase.from("requisitions").select(REQ_SELECT)
     .order("created_at", { ascending: false }).limit(200);
   if (error) throw new Error(error.message);
   return (data ?? []) as Requisition[];
 }
-const DISP_SELECT = "*, dispatch_lines(*, items(sku,name,packaging))";
+const DISP_SELECT = "*, dispatch_lines(*, items(sku,name,packaging,unit_price))";
 export async function fetchDispatches(): Promise<Dispatch[]> {
   const { data, error } = await supabase.from("dispatches").select(DISP_SELECT)
     .order("created_at", { ascending: false }).limit(200);

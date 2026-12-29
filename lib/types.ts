@@ -182,6 +182,7 @@ export interface StockRow {
   sku: string;
   name: string;
   company: string | null;
+  vendor: string | null;
   category: string | null;
   packaging: string | null;
   pack_size: string | null;
@@ -220,7 +221,7 @@ export interface ReqLine {
   item_id: string;
   qty: number;
   collected: number;
-  items: { sku: string; name: string; packaging: string | null; pack_size: string | null; company: string | null; vendor: string | null; category: string | null } | null;
+  items: { sku: string; name: string; packaging: string | null; pack_size: string | null; company: string | null; vendor: string | null; category: string | null; unit_price: number } | null;
 }
 
 export interface ReqMessage {
@@ -259,7 +260,7 @@ export interface DispatchLine {
   item_id: string;
   qty: number;
   batch_alloc: BatchAlloc[] | null;
-  items: { sku: string; name: string; packaging: string | null } | null;
+  items: { sku: string; name: string; packaging: string | null; unit_price: number } | null;
 }
 
 export interface Dispatch {
