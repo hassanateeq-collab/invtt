@@ -239,7 +239,7 @@ function RequestBuilder({ items, onClose, onSaved }: { items: OrderItem[]; onClo
       <div style={{ maxHeight: 320, overflow: "auto", border: "1px solid var(--line)", borderRadius: 8 }}>
         {rows.map((i) => (
           <div className="dnrow" key={i.id} style={{ padding: "8px 12px", opacity: i.available ? 1 : 0.6 }}>
-            <span>{i.name}<div className="sub">{i.packaging ?? ""} {i.pack_size ?? ""} · In warehouse: {num(i.wh_qty)} {i.packaging ?? ""}</div></span>
+            <span>{i.name}<div className="sub">{[i.company, i.vendor, [i.packaging, i.pack_size].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}{(i.company || i.vendor || i.packaging) ? " · " : ""}In warehouse: {num(i.wh_qty)} {i.packaging ?? ""}</div></span>
             {i.available
               ? (() => { const over = (Number(qtys[i.id]) || 0) > i.wh_qty; return (
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
