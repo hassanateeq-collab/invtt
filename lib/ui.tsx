@@ -209,8 +209,17 @@ export function NotifBell({ items, onOpen, onItemClick }: {
   const [busy, setBusy] = useState(false);
   const topId = useRef<string | null>(null);
   const primed = useRef(false);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { setPerm(pushPermission()); registerSW(); }, []);
+
+  // Close the dropdown when clicking anywhere outside it
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
 
   // Ring loudly when a brand-new unseen notification arrives (not on first load)
   useEffect(() => {
@@ -235,7 +244,7 @@ export function NotifBell({ items, onOpen, onItemClick }: {
   }
 
   return (
-    <div style={{ position: "relative" }}>
+    <div style={{ position: "relative" }} ref={rootRef}>
       <button className="bellbtn" onClick={toggle} title="Notifications">
         {perm === "granted" ? <BellRing size={18} /> : <Bell size={18} />}
         {unseen > 0 && <span className="belldot">{unseen}</span>}
@@ -249,11 +258,13 @@ export function NotifBell({ items, onOpen, onItemClick }: {
               <span>Get notified even when the app is closed</span>
             </button>
           )}
-          {items.length === 0 ? <div className="empty">Nothing yet.</div> : items.slice(0, 25).map((n) => (
-            <button key={n.id} className={cx("bellitem", !n.seen && "unseen")} onClick={() => { onItemClick?.(n); setOpen(false); }}>
-              <div className="t">{n.title}<span>{n.body} · {fmtDate(n.created_at)}</span></div>
-            </button>
-          ))}
+          <div style={{ maxHeight: 360, overflowY: "auto" }}>
+            {items.length === 0 ? <div className="empty">Nothing yet.</div> : items.slice(0, 25).map((n) => (
+              <button key={n.id} className={cx("bellitem", !n.seen && "unseen")} onClick={() => { onItemClick?.(n); setOpen(false); }}>
+                <div className="t">{n.title}<span>{n.body} · {fmtDate(n.created_at)}</span></div>
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </div>
