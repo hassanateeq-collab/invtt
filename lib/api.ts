@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, OrderItem, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, BranchConsumptionRow, ReqMessage, Batch, DtbCostRow, DtbCostDetail, BranchBenchmark, RiderMarketRow, RiderDtbRow, GrnRow } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, OrderItem, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, BranchConsumptionRow, ReqMessage, Batch, DtbCostRow, DtbCostDetail, BranchBenchmark, RiderMarketRow, RiderDtbRow, GrnRow, POReorderRow } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -319,6 +319,8 @@ export async function fetchPurchaseOrder(): Promise<PurchaseRow[]> {
   if (error) throw new Error(error.message);
   return (data ?? []) as PurchaseRow[];
 }
+// Reorder rows with vendor/company/market (for grouped per-vendor PO printing).
+export const fetchPurchaseRows = () => rpc<POReorderRow[]>("purchase_order_rows", {});
 export const poCreate = (p: { vendor: string | null; note: string | null; lines: { item_id: string; qty: number; unit_price: number }[] }) =>
   rpc<string>("po_create", { p });
 export const poDelete = (p_id: string) => rpc<void>("po_delete", { p_id });

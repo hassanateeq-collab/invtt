@@ -97,6 +97,23 @@ export interface PurchaseRow {
   suggested_order: number;
 }
 
+// supply.purchase_order_rows() — reorder suggestions with vendor/company/market
+export interface POReorderRow {
+  item_id: string;
+  sku: string;
+  name: string;
+  company: string | null;
+  vendor: string | null;
+  market: string | null;
+  category: string | null;
+  packaging: string | null;
+  unit_price: number;
+  in_wh: number;
+  monthly_qty: number;
+  reorder_at: number;
+  suggested_order: number;
+}
+
 export interface POLine {
   id: string;
   po_id: string;

@@ -4,10 +4,10 @@ import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users, Power,
   Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart, BellRing, PackageCheck, Coins, ChevronDown, ChevronRight, Paperclip, ExternalLink, CalendarClock, Boxes,
 } from "lucide-react";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, BranchBenchmark, PurchaseRow, Batch, BatchAlloc, DtbCostRow, DtbCostDetail, GrnRow, GrnLine } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, BranchBenchmark, PurchaseRow, Batch, BatchAlloc, DtbCostRow, DtbCostDetail, GrnRow, GrnLine, POReorderRow } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, warehouseSetOpen, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchBranchBenchmarks, branchBenchmarkSave, fetchPurchaseOrder,
-  fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, requisitionAdminEdit, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail, fetchBranchConsumption, fetchReqMsgCounts,
+  fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, requisitionAdminEdit, poCreate, poDelete, fetchPurchaseOrders, fetchPurchaseRows, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail, fetchBranchConsumption, fetchReqMsgCounts,
   dtbItemAdd, dtbReceive, fetchDtbCosting, fetchDtbCostingDetail,
   itemUpsert, itemDelete, itemsImport, stockAdjust, whDirectIssue, receiveBatch, billAttach, fileToBill, dispatchCreate, dispatchSend, signOut,
   fetchGrns, grnLineEdit, grnMarkPaid,
@@ -1834,6 +1834,133 @@ function BenchmarkTab({ items, benchmarks, branchBm, locations, onChanged, flash
 
 // ---- Purchase order builder ------------------------------------------------
 type POline = { item_id: string; name: string; sku: string; company: string | null; in_wh: number; unit_price: number; qty: string };
+// Reorder list grouped by Vendor / Company / Market — each group a collapsible
+// row that prints its own Purchase Order. Shared by Admin and Umair (payments).
+type PoDim = "vendor" | "company" | "market";
+export function PurchaseByVendor({ flash }: { flash: (m: string) => void }) {
+  const [rows, setRows] = useState<POReorderRow[]>([]);
+  const [dim, setDim] = useState<PoDim>("vendor");
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [qty, setQty] = useState<Record<string, string>>({});
+  const [q, setQ] = useState("");
+  const [print, setPrint] = useState<{ label: string; lines: { name: string; sku: string; qty: number; unit_price: number }[] } | null>(null);
+
+  const load = useCallback(async () => {
+    try { setRows(await fetchPurchaseRows()); } catch (e) { flash(e instanceof Error ? e.message : "Failed to load purchase list"); }
+  }, [flash]);
+  useEffect(() => { load(); }, [load]);
+
+  const keyOf = useCallback((r: POReorderRow) => ((dim === "vendor" ? r.vendor : dim === "company" ? r.company : r.market) || "").trim() || "— (none)", [dim]);
+  const qtyOf = (r: POReorderRow) => qty[r.item_id] ?? String(r.suggested_order);
+
+  const groups = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    const list = s ? rows.filter((r) => (r.name + " " + r.sku + " " + keyOf(r)).toLowerCase().includes(s)) : rows;
+    const m = new Map<string, POReorderRow[]>();
+    list.forEach((r) => { const k = keyOf(r); (m.get(k) ?? m.set(k, []).get(k)!).push(r); });
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [rows, q, keyOf]);
+
+  function printGroup(label: string, items: POReorderRow[]) {
+    const lines = items.map((r) => ({ name: r.name, sku: r.sku, qty: Number(qtyOf(r)) || 0, unit_price: r.unit_price })).filter((l) => l.qty > 0);
+    if (lines.length === 0) { flash("Nothing to order in this group (all quantities are 0)."); return; }
+    setPrint({ label, lines });
+  }
+
+  if (print) return <PurchaseGroupDoc label={print.label} dim={dim} lines={print.lines} onBack={() => setPrint(null)} />;
+
+  return (
+    <div className="panel">
+      <div className="ph"><h3>Purchase order by {dim}</h3><span className="sub2">{rows.length} item{rows.length === 1 ? "" : "s"} to reorder</span></div>
+      <div className="toolbar">
+        <div className="field" style={{ margin: 0, minWidth: 180 }}>
+          <label>Group by</label>
+          <select value={dim} onChange={(e) => { setDim(e.target.value as PoDim); setOpen(new Set()); }}>
+            <option value="vendor">Vendor / supplier</option>
+            <option value="company">Company / brand</option>
+            <option value="market">Market</option>
+          </select>
+        </div>
+        <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search item or group…" /></div>
+      </div>
+      <div className="tablewrap" style={{ maxHeight: "68vh", overflow: "auto" }}>
+        {groups.length === 0 ? <div className="empty">Nothing below reorder level right now.</div> : (
+          <table style={{ minWidth: 640 }}>
+            <thead><tr><th style={{ width: 26 }}></th><th>{dim[0].toUpperCase() + dim.slice(1)}</th><th className="num">Items</th><th className="num">Est. amount</th><th></th></tr></thead>
+            <tbody>{groups.map(([label, its]) => {
+              const est = its.reduce((s, r) => s + (Number(qtyOf(r)) || 0) * r.unit_price, 0);
+              const isOpen = open.has(label);
+              return (
+                <Fragment key={label}>
+                  <tr style={{ cursor: "pointer" }} onClick={() => setOpen((s) => { const n = new Set(s); n.has(label) ? n.delete(label) : n.add(label); return n; })}>
+                    <td className="sub">{isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
+                    <td className="strong">{label}</td>
+                    <td className="num">{its.length}</td>
+                    <td className="num strong">{money(est)}</td>
+                    <td className="act" onClick={(e) => e.stopPropagation()}>
+                      <button className="btn sm sec" title="Print this purchase order" onClick={() => printGroup(label, its)}><Printer size={13} /> Print PO</button>
+                    </td>
+                  </tr>
+                  {isOpen && (
+                    <tr><td colSpan={5} style={{ padding: 0 }}>
+                      <div style={{ padding: "10px 16px", background: "var(--panel2, #f8fafc)", borderTop: "1px solid var(--line)" }}>
+                        <table>
+                          <thead><tr><th>Item</th><th className="num">In WH</th><th className="num">Order qty</th><th className="num">Unit price</th><th className="num">Amount</th></tr></thead>
+                          <tbody>{its.map((r) => (
+                            <tr key={r.item_id}>
+                              <td className="strong">{r.name}<div className="sub">{r.sku}{r.packaging ? ` · ${r.packaging}` : ""}</div></td>
+                              <td className="num"><span className="stockcell low">{num(r.in_wh)}</span></td>
+                              <td className="num"><input className="qtyinput" type="number" min="0" value={qtyOf(r)} onChange={(e) => setQty((s) => ({ ...s, [r.item_id]: e.target.value }))} /></td>
+                              <td className="num sub">{money(r.unit_price)}</td>
+                              <td className="num strong">{money((Number(qtyOf(r)) || 0) * r.unit_price)}</td>
+                            </tr>
+                          ))}</tbody>
+                        </table>
+                      </div>
+                    </td></tr>
+                  )}
+                </Fragment>
+              );
+            })}</tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PurchaseGroupDoc({ label, dim, lines, onBack }: { label: string; dim: PoDim; lines: { name: string; sku: string; qty: number; unit_price: number }[]; onBack: () => void }) {
+  const total = lines.reduce((s, l) => s + l.qty * l.unit_price, 0);
+  const dimLabel = dim === "vendor" ? "Vendor / supplier" : dim === "company" ? "Company / brand" : "Market";
+  return (
+    <div className="usage-report">
+      <div className="toolbar no-print">
+        <button className="btn sec" onClick={onBack}><X size={15} /> Back</button>
+        <div className="spacer" />
+        <button className="btn" onClick={() => window.print()}><Printer size={15} /> Print / PDF</button>
+      </div>
+      <div className="po-doc">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 18 }}>
+          <div><h2 style={{ fontSize: 20, fontWeight: 800 }}>Hamsun Supply</h2><div className="sub">Purchase Order</div></div>
+          <div style={{ textAlign: "right" }}><div className="strong" style={{ fontSize: 16 }}>{label}</div><div className="sub">{fmtDate(new Date().toISOString())}</div></div>
+        </div>
+        <div className="row2" style={{ marginBottom: 14 }}>
+          <div><div className="sub">{dimLabel}</div><div className="strong">{label}</div></div>
+          <div><div className="sub">Items</div><div className="strong">{lines.length}</div></div>
+        </div>
+        <table>
+          <thead><tr><th>#</th><th>Item</th><th className="num">Qty</th><th className="num">Unit price</th><th className="num">Amount</th></tr></thead>
+          <tbody>{lines.map((l, i) => (
+            <tr key={i}><td className="sub">{i + 1}</td><td className="strong">{l.name}<div className="sub">{l.sku}</div></td>
+              <td className="num">{num(l.qty)}</td><td className="num sub">{money(l.unit_price)}</td><td className="num strong">{money(l.qty * l.unit_price)}</td></tr>
+          ))}</tbody>
+          <tfoot><tr><td colSpan={4} className="num strong">Total</td><td className="num strong">{money(total)}</td></tr></tfoot>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function PurchaseTab({ rows, items, vendors, pos, onChanged, flash }: {
   rows: PurchaseRow[]; items: ItemWH[]; vendors: Vendor[]; pos: PurchaseOrder[]; onChanged: () => Promise<void>; flash: (m: string) => void;
 }) {
@@ -1883,7 +2010,8 @@ function PurchaseTab({ rows, items, vendors, pos, onChanged, flash }: {
 
   return (
     <>
-      <div className="hint">Tick the items to buy (the reorder list is pre‑selected), adjust quantities, add any other item, then <b>Create PO</b> to generate a printable purchase order with amounts. Umair (Accounts) sees every PO you create.</div>
+      <PurchaseByVendor flash={flash} />
+      <div className="hint" style={{ marginTop: 14 }}>Or build a custom PO below: tick the items to buy (the reorder list is pre‑selected), adjust quantities, add any other item, then <b>Create PO</b> to generate a printable purchase order with amounts.</div>
       <div className="toolbar">
         <div style={{ position: "relative" }}>
           <button className="btn sec" onClick={() => setShowAdd((v) => !v)}><Plus size={15} /> Add item</button>
