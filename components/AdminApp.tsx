@@ -1870,21 +1870,25 @@ type POline = { item_id: string; name: string; sku: string; company: string | nu
 // Reorder list grouped by Vendor / Company / Market — each group a collapsible
 // row that prints its own Purchase Order. Shared by Admin and Umair (payments).
 type PoDim = "vendor" | "company" | "market";
-export function PurchaseByVendor({ flash }: { flash: (m: string) => void }) {
+export function PurchaseByVendor({ flash, canCreate, onCreated }: { flash: (m: string) => void; canCreate?: boolean; onCreated?: () => void | Promise<void> }) {
   const [rows, setRows] = useState<POReorderRow[]>([]);
   const [dim, setDim] = useState<PoDim>("vendor");
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [qty, setQty] = useState<Record<string, string>>({});
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [creating, setCreating] = useState(false);
   const [q, setQ] = useState("");
   const [print, setPrint] = useState<{ label: string; lines: { name: string; sku: string; qty: number; unit_price: number }[] } | null>(null);
 
   const load = useCallback(async () => {
-    try { setRows(await fetchPurchaseRows()); } catch (e) { flash(e instanceof Error ? e.message : "Failed to load purchase list"); }
+    try { const r = await fetchPurchaseRows(); setRows(r); setSel(new Set(r.map((x) => x.item_id))); }
+    catch (e) { flash(e instanceof Error ? e.message : "Failed to load purchase list"); }
   }, [flash]);
   useEffect(() => { load(); }, [load]);
 
   const keyOf = useCallback((r: POReorderRow) => ((dim === "vendor" ? r.vendor : dim === "company" ? r.company : r.market) || "").trim() || "— (none)", [dim]);
   const qtyOf = (r: POReorderRow) => qty[r.item_id] ?? String(r.suggested_order);
+  const toggleSel = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   const groups = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -1894,10 +1898,20 @@ export function PurchaseByVendor({ flash }: { flash: (m: string) => void }) {
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [rows, q, keyOf]);
 
+  // which items in a group are actually going on the PO (ticked + qty > 0)
+  const chosenOf = (items: POReorderRow[]) => items.filter((r) => sel.has(r.item_id) && (Number(qtyOf(r)) || 0) > 0);
+
   function printGroup(label: string, items: POReorderRow[]) {
-    const lines = items.map((r) => ({ name: r.name, sku: r.sku, qty: Number(qtyOf(r)) || 0, unit_price: r.unit_price })).filter((l) => l.qty > 0);
-    if (lines.length === 0) { flash("Nothing to order in this group (all quantities are 0)."); return; }
+    const lines = chosenOf(items).map((r) => ({ name: r.name, sku: r.sku, qty: Number(qtyOf(r)) || 0, unit_price: r.unit_price }));
+    if (lines.length === 0) { flash("Select at least one item with a quantity."); return; }
     setPrint({ label, lines });
+  }
+  async function createPO(label: string, items: POReorderRow[]) {
+    const lines = chosenOf(items).map((r) => ({ item_id: r.item_id, qty: Number(qtyOf(r)) || 0, unit_price: r.unit_price }));
+    if (lines.length === 0) { flash("Select at least one item with a quantity."); return; }
+    setCreating(true);
+    try { const no = await poCreate({ vendor: label === "— (none)" ? null : label, note: null, lines }); flash(`Purchase order ${no} created — Umair notified`); await onCreated?.(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed to create PO"); } finally { setCreating(false); }
   }
 
   if (print) return <PurchaseGroupDoc label={print.label} dim={dim} lines={print.lines} onBack={() => setPrint(null)} />;
@@ -1931,6 +1945,7 @@ export function PurchaseByVendor({ flash }: { flash: (m: string) => void }) {
                     <td className="num">{its.length}</td>
                     <td className="num strong">{money(est)}</td>
                     <td className="act" onClick={(e) => e.stopPropagation()}>
+                      {canCreate && <button className="btn sm" title="Create a purchase order (notifies Umair)" disabled={creating} onClick={() => createPO(label, its)}><ShoppingCart size={13} /> Create PO</button>}{" "}
                       <button className="btn sm sec" title="Print this purchase order" onClick={() => printGroup(label, its)}><Printer size={13} /> Print PO</button>
                     </td>
                   </tr>
@@ -1938,16 +1953,19 @@ export function PurchaseByVendor({ flash }: { flash: (m: string) => void }) {
                     <tr><td colSpan={5} style={{ padding: 0 }}>
                       <div style={{ padding: "10px 16px", background: "var(--panel2, #f8fafc)", borderTop: "1px solid var(--line)" }}>
                         <table>
-                          <thead><tr><th>Item</th><th className="num">In WH</th><th className="num">Order qty</th><th className="num">Unit price</th><th className="num">Amount</th></tr></thead>
-                          <tbody>{its.map((r) => (
-                            <tr key={r.item_id}>
+                          <thead><tr>{canCreate && <th style={{ width: 30 }}></th>}<th>Item</th><th className="num">In WH</th><th className="num">Order qty</th><th className="num">Unit price</th><th className="num">Amount</th></tr></thead>
+                          <tbody>{its.map((r) => {
+                            const on = sel.has(r.item_id);
+                            return (
+                            <tr key={r.item_id} style={canCreate && !on ? { opacity: 0.45 } : undefined}>
+                              {canCreate && <td><input type="checkbox" checked={on} onChange={() => toggleSel(r.item_id)} style={{ width: 16, height: 16 }} /></td>}
                               <td className="strong">{r.name}<div className="sub">{r.sku}{r.packaging ? ` · ${r.packaging}` : ""}</div></td>
                               <td className="num"><span className="stockcell low">{num(r.in_wh)}</span></td>
                               <td className="num"><input className="qtyinput" type="number" min="0" value={qtyOf(r)} onChange={(e) => setQty((s) => ({ ...s, [r.item_id]: e.target.value }))} /></td>
                               <td className="num sub">{money(r.unit_price)}</td>
                               <td className="num strong">{money((Number(qtyOf(r)) || 0) * r.unit_price)}</td>
                             </tr>
-                          ))}</tbody>
+                          ); })}</tbody>
                         </table>
                       </div>
                     </td></tr>
@@ -2043,7 +2061,7 @@ function PurchaseTab({ rows, items, vendors, pos, onChanged, flash }: {
 
   return (
     <>
-      <PurchaseByVendor flash={flash} />
+      <PurchaseByVendor flash={flash} canCreate onCreated={onChanged} />
       <div className="hint" style={{ marginTop: 14 }}>Or build a custom PO below: tick the items to buy (the reorder list is pre‑selected), adjust quantities, add any other item, then <b>Create PO</b> to generate a printable purchase order with amounts.</div>
       <div className="toolbar">
         <div style={{ position: "relative" }}>
