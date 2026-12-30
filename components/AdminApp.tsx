@@ -4,12 +4,13 @@ import {
   LayoutDashboard, Warehouse, FileText, ClipboardList, Building2, Truck, Users, Power,
   Search, Plus, Pencil, X, Check, Send, Download, UserPlus, KeyRound, Trash2, Upload, PackagePlus, SlidersHorizontal, Store, TrendingUp, Printer, Clock, CalendarDays, Target, ShoppingCart, BellRing, PackageCheck, Coins, ChevronDown, ChevronRight, Paperclip, ExternalLink, CalendarClock, Boxes,
 } from "lucide-react";
-import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, BranchBenchmark, PurchaseRow, Batch, BatchAlloc, DtbCostRow, DtbCostDetail } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Receiver, UsageRow, WhLedgerRow, Benchmark, BranchBenchmark, PurchaseRow, Batch, BatchAlloc, DtbCostRow, DtbCostDetail, GrnRow, GrnLine } from "@/lib/types";
 import {
   fetchLocations, fetchItemsWH, fetchStock, fetchRequisitions, fetchDispatches, fetchReports, fetchUsers, fetchOptions, fetchVendors, fetchReceivers, fetchDispatchUsage, fetchConfig, configSet, warehouseSetOpen, fetchWhLedger, whClosingSave, fetchBenchmarks, benchmarkSave, fetchBranchBenchmarks, branchBenchmarkSave, fetchPurchaseOrder,
   fetchNotifications, notificationsMarkSeen, notifyTest, requisitionReady, requisitionAdminEdit, poCreate, poDelete, fetchPurchaseOrders, fetchCosting, fetchCostingDetail, receiptDelete, fetchBranchSpend, fetchBranchSpendDetail, fetchBranchConsumption, fetchReqMsgCounts,
   dtbItemAdd, dtbReceive, fetchDtbCosting, fetchDtbCostingDetail,
   itemUpsert, itemDelete, itemsImport, stockAdjust, whDirectIssue, receiveBatch, billAttach, fileToBill, dispatchCreate, dispatchSend, signOut,
+  fetchGrns, grnLineEdit, grnMarkPaid,
   userCreate, userUpdate, userSetPassword, optionAdd, optionUpdate, optionDelete, vendorUpsert, vendorDelete, receiverAdd, receiverDelete,
   fetchBatches, batchAdd, batchDelete, fetchItemImage,
 } from "@/lib/api";
@@ -124,7 +125,7 @@ export function AdminApp({ profile }: { profile: Profile }) {
       {tab === "warehouse" && <WarehouseTab items={items} options={options} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "whdaily" && <WhDailyTab flash={flash} tz={cfg.timezone || "Asia/Karachi"} />}
       {tab === "fifo" && <FifoTab batches={batches} items={items} onChanged={refresh} flash={flash} />}
-      {tab === "receive" && <ReceiveTab items={items} reports={reports} vendors={vendors} locations={locations} onChanged={refresh} flash={flash} />}
+      {tab === "receive" && <ReceiveTab items={items} vendors={vendors} locations={locations} onChanged={refresh} flash={flash} />}
       {tab === "reports" && <ReportsTab reports={reports} />}
       {tab === "requisitions" && <RequisitionsTab reqs={reqs} dispatches={dispatches} items={items} unread={unread} onChat={openChat} onChanged={refresh} flash={flash} />}
       {tab === "branches" && <BranchStockTab stock={stock} locations={locations} items={items} onChanged={refresh} flash={flash} />}
@@ -776,8 +777,8 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
 
 // ---- Receive (goods-in) ----------------------------------------------------
 type RcvLine = { item_id: string; name: string; sku: string; company: string | null; vendor: string | null; in_wh: number; qty: string; price: string; mfg: string; exp: string };
-function ReceiveTab({ items, reports, vendors, locations, onChanged, flash }: {
-  items: ItemWH[]; reports: ReportRow[]; vendors: Vendor[]; locations: Location[]; onChanged: () => Promise<void>; flash: (m: string) => void;
+function ReceiveTab({ items, vendors, locations, onChanged, flash }: {
+  items: ItemWH[]; vendors: Vendor[]; locations: Location[]; onChanged: () => Promise<void>; flash: (m: string) => void;
 }) {
   const [vendor, setVendor] = useState("");
   const [dest, setDest] = useState("WH");
@@ -786,6 +787,7 @@ function ReceiveTab({ items, reports, vendors, locations, onChanged, flash }: {
   const [showAdd, setShowAdd] = useState(false);
   const [bills, setBills] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+  const [grnKey, setGrnKey] = useState(0);
 
   const addable = useMemo(() => {
     const v = vendor.trim().toLowerCase();
@@ -833,10 +835,10 @@ function ReceiveTab({ items, reports, vendors, locations, onChanged, flash }: {
       flash(`Received at ${dest === "WH" ? "Main Warehouse" : dest} — ${grn}${nb ? ` (${nb} bill${nb === 1 ? "" : "s"} attached)` : ""}`);
       setLines([]); setVendor(""); setBills([]); setDest("WH");
       await onChanged();
+      setGrnKey((k) => k + 1);
     } catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
   }
 
-  const recent = reports.filter((r) => r.type === "Receipt");
   return (
     <>
       <div className="hint">Receive stock. Choose <b>Receive for</b> — the Main Warehouse, or a <b>branch</b> (for items bought directly for that branch). Pick the <b>company (vendor)</b>, add the items with quantity, invoice price and (where it matters) <b>MFG / EXP</b> dates, attach the <b>bill</b>, and submit. If the <b>unit price</b> you enter differs from the item&apos;s saved price, it updates that item&apos;s price (the change is logged in Reports). The receipt and bill are logged for Accounts to approve.</div>
@@ -913,40 +915,203 @@ function ReceiveTab({ items, reports, vendors, locations, onChanged, flash }: {
         <button className="btn" disabled={busy || valid.length === 0} onClick={submit}><PackagePlus size={15} /> {busy ? "Receiving…" : "Receive into warehouse"}</button>
       </div>
 
-      <div className="panel" style={{ marginTop: 14 }}>
-        <div className="ph"><h3>Recent receipts</h3><span className="sub2">All goods-in records{recent.length ? ` · ${recent.length}` : ""}</span></div>
-        <div className="tablewrap" style={{ maxHeight: "62vh" }}>
-          {recent.length === 0 ? <div className="empty">No receipts recorded yet.</div> : (
-            <table>
-              <thead><tr><th>Date</th><th>Item</th><th>To</th><th className="num">Qty × price</th><th className="num">Total</th><th>MFG</th><th>EXP</th><th>Company · GRN</th><th>Bill</th></tr></thead>
-              <tbody>{recent.map((r) => (
-                <tr key={r.id}>
-                  <td className="sub">{fmtDate(r.ts)}</td>
-                  <td className="strong">{r.items?.name}</td>
-                  <td className="sub">{!r.location || r.location === "WH" ? "WH" : <Badge tone="indigo">{r.location}</Badge>}</td>
-                  <td className="num">{num(r.qty)} × {money(r.unit_price)}</td>
-                  <td className="num">{money(r.total)}</td>
-                  <td className="sub">{r.mfg_date ?? "—"}</td>
-                  <td className="sub">{r.exp_date ?? "—"}</td>
-                  <td className="sub">{r.vendor ?? r.supplier ?? "—"}{r.ref ? ` · ${r.ref}` : ""}</td>
-                  <td>{r.bill_path ? <BillLink id={r.bill_path} /> : <span className="sub">—</span>}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          )}
-        </div>
-      </div>
+      <GrnReceipts canEdit canUpload canPay flash={flash} refreshKey={grnKey} />
     </>
   );
 }
 
-function BillLink({ id }: { id: string }) {
-  const [view, setView] = useState(false);
+// ---- GRN receiving view (grouped goods-in; shared by Admin & Payments) ------
+// One row per GRN (number + date). Expand to see items received; admins can
+// edit amounts (price + qty) and upload a bill later; Umair (payments) can view
+// bills & items and mark a GRN "Paid", which stamps the GRN print and alerts the admin.
+export function GrnReceipts({ canEdit, canUpload, canPay, flash, refreshKey }: {
+  canEdit: boolean; canUpload: boolean; canPay: boolean; flash: (m: string) => void; refreshKey?: number;
+}) {
+  const [grns, setGrns] = useState<GrnRow[]>([]);
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const [print, setPrint] = useState<GrnRow | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try { setGrns(await fetchGrns()); } catch (e) { flash(e instanceof Error ? e.message : "Failed to load GRNs"); }
+  }, [flash]);
+  useEffect(() => { load(); }, [load, refreshKey]);
+
+  const rows = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return s ? grns.filter((g) => (g.grn + " " + (g.vendor ?? "")).toLowerCase().includes(s)) : grns;
+  }, [grns, q]);
+
+  async function markPaid(g: GrnRow, on: boolean) {
+    setBusy(true);
+    try { await grnMarkPaid(g.grn, on); flash(on ? `${g.grn} marked paid` : `${g.grn} set unpaid`); await load(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setBusy(false); }
+  }
+
+  if (print) return <GrnDocument g={print} onBack={() => setPrint(null)} />;
+
   return (
-    <>
-      <button className="btn sm sec" onClick={() => setView(true)}><ExternalLink size={12} /> View</button>
-      {view && <BillViewer id={id} onClose={() => setView(false)} />}
-    </>
+    <div className="panel" style={{ marginTop: 14 }}>
+      <div className="ph"><h3>Goods received (GRNs)</h3><span className="sub2">{grns.length} GRN{grns.length === 1 ? "" : "s"}</span></div>
+      <div className="toolbar"><div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search GRN or vendor…" /></div></div>
+      <div className="tablewrap" style={{ maxHeight: "68vh", overflow: "auto" }}>
+        {rows.length === 0 ? <div className="empty">No GRNs yet.</div> : (
+          <table style={{ minWidth: 780 }}>
+            <thead><tr><th style={{ width: 26 }}></th><th>GRN</th><th>Date</th><th>Vendor</th><th className="num">Total</th><th>Bills</th><th>Payment</th><th></th></tr></thead>
+            <tbody>{rows.map((g) => (
+              <Fragment key={g.grn}>
+                <tr style={{ cursor: "pointer" }} onClick={() => setOpen(open === g.grn ? null : g.grn)}>
+                  <td className="sub">{open === g.grn ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
+                  <td className="strong">{g.grn}</td>
+                  <td className="sub">{fmtDate(g.created_at)}</td>
+                  <td className="sub">{g.vendor ?? "—"}{g.location && g.location !== "WH" ? ` · ${g.location}` : ""}</td>
+                  <td className="num strong">{money(g.total)}</td>
+                  <td className="sub">{g.bills.length ? `${g.bills.length} bill${g.bills.length === 1 ? "" : "s"}` : <span style={{ color: "var(--amber, #b45309)" }}>none</span>}</td>
+                  <td>{g.paid ? <Badge tone="green">Paid</Badge> : <Badge tone="amber">Unpaid</Badge>}</td>
+                  <td className="act" onClick={(e) => e.stopPropagation()}>
+                    <button className="btn sm sec" title="Print GRN" onClick={() => setPrint(g)}><Printer size={13} /></button>
+                  </td>
+                </tr>
+                {open === g.grn && (
+                  <tr><td colSpan={8} style={{ padding: 0 }}>
+                    <GrnDetail g={g} canEdit={canEdit} canUpload={canUpload} canPay={canPay} busy={busy} onPaid={markPaid} onChanged={load} flash={flash} />
+                  </td></tr>
+                )}
+              </Fragment>
+            ))}</tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function GrnDetail({ g, canEdit, canUpload, canPay, busy, onPaid, onChanged, flash }: {
+  g: GrnRow; canEdit: boolean; canUpload: boolean; canPay: boolean; busy: boolean;
+  onPaid: (g: GrnRow, on: boolean) => Promise<void>; onChanged: () => Promise<void>; flash: (m: string) => void;
+}) {
+  const [edits, setEdits] = useState<Record<string, { qty: string; price: string }>>({});
+  const [saving, setSaving] = useState(false);
+  const [viewBill, setViewBill] = useState<string | null>(null);
+  const [upl, setUpl] = useState(false);
+  const eq = (l: GrnLine) => edits[l.item_id]?.qty ?? String(l.qty);
+  const ep = (l: GrnLine) => edits[l.item_id]?.price ?? String(l.unit_price ?? 0);
+  const setE = (l: GrnLine, k: "qty" | "price", v: string) => setEdits((s) => ({
+    ...s, [l.item_id]: {
+      qty: k === "qty" ? v : (s[l.item_id]?.qty ?? String(l.qty)),
+      price: k === "price" ? v : (s[l.item_id]?.price ?? String(l.unit_price ?? 0)),
+    },
+  }));
+  const dirty = (l: GrnLine) => Number(eq(l)) !== Number(l.qty) || Number(ep(l)) !== Number(l.unit_price ?? 0);
+
+  async function saveLine(l: GrnLine) {
+    const qty = Number(eq(l)), price = Number(ep(l));
+    if (Number.isNaN(qty) || qty < 0) { alert("Enter a valid quantity (0 removes the item)."); return; }
+    if (qty === 0 && !confirm(`Remove ${l.name} from ${g.grn}? This reduces warehouse stock by ${l.qty}.`)) return;
+    setSaving(true);
+    try { await grnLineEdit(g.grn, l.item_id, qty, price); flash(qty === 0 ? `Removed ${l.name}` : `Updated ${l.name}`); setEdits((s) => { const n = { ...s }; delete n[l.item_id]; return n; }); await onChanged(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setSaving(false); }
+  }
+  async function uploadBill(file: File) {
+    setUpl(true);
+    try { const up = await fileToBill(file); await billAttach(g.grn, up.b64, up.mime, up.name); flash(`Bill added to ${g.grn}`); await onChanged(); }
+    catch (e) { alert(e instanceof Error ? e.message : "Failed"); } finally { setUpl(false); }
+  }
+
+  return (
+    <div style={{ padding: "12px 16px", background: "var(--panel2, #f8fafc)", borderTop: "1px solid var(--line)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+        <span className="sub">Received by <b>{g.received_by ?? "—"}</b> · {fmtDate(g.created_at)}</span>
+        <div className="spacer" />
+        {g.paid ? <Badge tone="green">Paid{g.paid_by ? ` · ${g.paid_by}` : ""}{g.paid_at ? ` · ${fmtDate(g.paid_at)}` : ""}</Badge> : <Badge tone="amber">Unpaid</Badge>}
+        {canPay && (g.paid
+          ? <button className="btn sm sec" disabled={busy} onClick={() => onPaid(g, false)}>Undo paid</button>
+          : <button className="btn sm" disabled={busy} onClick={() => onPaid(g, true)}><Coins size={13} /> Mark paid</button>)}
+      </div>
+
+      <div className="tablewrap">
+        <table>
+          <thead><tr><th>Item</th><th className="num">Qty</th><th className="num">Unit price</th><th className="num">Amount</th>{canEdit && <th></th>}</tr></thead>
+          <tbody>{g.items.map((l) => (
+            <tr key={l.item_id}>
+              <td className="strong">{l.name}<div className="sub">{l.sku}{l.exp ? ` · exp ${l.exp}` : ""}</div></td>
+              {canEdit ? <>
+                <td className="num"><input className="qtyinput" type="number" min="0" value={eq(l)} onChange={(e) => setE(l, "qty", e.target.value)} /></td>
+                <td className="num"><input className="qtyinput" style={{ width: 90 }} type="number" min="0" value={ep(l)} onChange={(e) => setE(l, "price", e.target.value)} /></td>
+                <td className="num strong">{money(Number(eq(l)) * (Number(ep(l)) || 0))}</td>
+                <td className="act"><button className="btn sm" disabled={saving || !dirty(l)} onClick={() => saveLine(l)}>{Number(eq(l)) === 0 ? "Remove" : "Save"}</button></td>
+              </> : <>
+                <td className="num">{num(l.qty)}</td>
+                <td className="num sub">{money(l.unit_price)}</td>
+                <td className="num strong">{money(l.total)}</td>
+              </>}
+            </tr>
+          ))}</tbody>
+          <tfoot><tr><td className="strong" colSpan={canEdit ? 3 : 3} style={{ textAlign: "right" }}>Total</td><td className="num strong">{money(g.total)}</td>{canEdit && <td></td>}</tr></tfoot>
+        </table>
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+        <span className="sub">Bills:</span>
+        {g.bills.length === 0 && <span className="sub" style={{ color: "var(--amber, #b45309)" }}>none attached</span>}
+        {g.bills.map((b) => (
+          <span key={b.id} className="sub" style={{ display: "inline-flex", alignItems: "center", gap: 6, border: "1px solid var(--line)", borderRadius: 999, padding: "3px 10px" }}>
+            {b.file_name || "bill"}
+            <button className="btn sm sec" onClick={() => setViewBill(b.id)}><ExternalLink size={12} /> View</button>
+          </span>
+        ))}
+        {canUpload && (
+          <label className="btn sm sec" style={{ cursor: "pointer" }}>
+            <Paperclip size={13} /> {upl ? "Uploading…" : "Upload bill"}
+            <input type="file" accept="image/*,application/pdf" style={{ display: "none" }}
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadBill(f); e.currentTarget.value = ""; }} />
+          </label>
+        )}
+      </div>
+      {viewBill && <BillViewer id={viewBill} onClose={() => setViewBill(null)} />}
+    </div>
+  );
+}
+
+// Printable Goods Received Note, with a PAID stamp once Umair (payments) marks it paid.
+export function GrnDocument({ g, onBack }: { g: GrnRow; onBack: () => void }) {
+  return (
+    <div className="usage-report">
+      <div className="toolbar no-print">
+        <button className="btn sec" onClick={onBack}><X size={15} /> Back</button>
+        <div className="spacer" />
+        <button className="btn" onClick={() => window.print()}><Printer size={15} /> Print / PDF</button>
+      </div>
+      <div className="po-doc" style={{ position: "relative" }}>
+        {g.paid && (
+          <div style={{ position: "absolute", top: 34, right: 34, transform: "rotate(-14deg)", border: "3px solid #16a34a", color: "#16a34a", borderRadius: 8, padding: "6px 18px", fontWeight: 900, fontSize: 30, letterSpacing: 2, textAlign: "center", lineHeight: 1.05 }}>
+            PAID
+            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0 }}>{g.paid_by ?? ""}{g.paid_at ? ` · ${fmtDate(g.paid_at)}` : ""}</div>
+          </div>
+        )}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 18 }}>
+          <div><h2 style={{ fontSize: 20, fontWeight: 800 }}>Hamsun Supply</h2><div className="sub">Goods Received Note</div></div>
+          <div style={{ textAlign: "right" }}><div className="strong" style={{ fontSize: 16 }}>{g.grn}</div><div className="sub">{fmtDate(g.created_at)}</div></div>
+        </div>
+        <div className="row2" style={{ marginBottom: 14 }}>
+          <div><div className="sub">Vendor / company</div><div className="strong">{g.vendor ?? "—"}</div></div>
+          <div><div className="sub">Received at</div><div className="strong">{!g.location || g.location === "WH" ? "Main Warehouse" : g.location}</div></div>
+        </div>
+        <div className="row2" style={{ marginBottom: 14 }}>
+          <div><div className="sub">Received by</div><div className="strong">{g.received_by ?? "—"}</div></div>
+          <div><div className="sub">Payment</div><div className="strong">{g.paid ? `Paid${g.paid_by ? ` · ${g.paid_by}` : ""}` : "Unpaid"}</div></div>
+        </div>
+        <table>
+          <thead><tr><th>#</th><th>Item</th><th className="num">Qty</th><th className="num">Price</th><th className="num">Amount</th></tr></thead>
+          <tbody>{g.items.map((l, i) => (
+            <tr key={l.item_id}><td className="sub">{i + 1}</td><td className="strong">{l.name}<div className="sub">{l.sku}{l.exp ? ` · exp ${l.exp}` : ""}</div></td>
+              <td className="num">{num(l.qty)}</td><td className="num sub">{money(l.unit_price)}</td><td className="num strong">{money(l.total)}</td></tr>
+          ))}</tbody>
+          <tfoot><tr><td colSpan={4} className="num strong">Total</td><td className="num strong">{money(g.total)}</td></tr></tfoot>
+        </table>
+        <div className="sub" style={{ marginTop: 12 }}>Bills: {g.bills.length ? g.bills.map((b) => b.file_name || "bill").join(", ") : "none attached"}</div>
+      </div>
+    </div>
   );
 }
 
@@ -2241,6 +2406,7 @@ function UserModal({ user, branches, onClose, onSaved }: { user?: UserRow; branc
           <option value="approver">Admin (Approver)</option>
           <option value="accounts">Accounts</option>
           <option value="rider">Rider (purchasing)</option>
+          <option value="payments">Payments (receiving & bills)</option>
           <option value="admin">Admin</option>
         </select></div>
         {needsBranch && <div className="field"><label>Branch</label><select value={f.branch} onChange={(e) => set("branch", e.target.value)}>{branches.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</select></div>}

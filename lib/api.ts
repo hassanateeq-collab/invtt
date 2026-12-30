@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Profile, Location, Item, ItemWH, OrderItem, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, BranchConsumptionRow, ReqMessage, Batch, DtbCostRow, DtbCostDetail, BranchBenchmark, RiderMarketRow, RiderDtbRow } from "@/lib/types";
+import type { Profile, Location, Item, ItemWH, OrderItem, StockRow, Requisition, Dispatch, ReportRow, UserRow, Option, Vendor, Notification, Receiver, UsageRow, BranchInventory, WhLedgerRow, Benchmark, PurchaseRow, PurchaseOrder, CostingRow, CostingDetail, ReceiveBatch, BranchSpendRow, BranchSpendDetail, BranchConsumptionRow, ReqMessage, Batch, DtbCostRow, DtbCostDetail, BranchBenchmark, RiderMarketRow, RiderDtbRow, GrnRow } from "@/lib/types";
 
 async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -116,6 +116,12 @@ export const billDecide = (id: string, action: "approve" | "reject", reason: str
 // Attach an extra bill to an existing GRN (multi-bill receiving).
 export const billAttach = (grn: string, b64: string, mime: string, fileName: string) =>
   rpc<string>("bill_attach", { p_grn: grn, p_b64: b64, p_mime: mime, p_file_name: fileName });
+// ---- GRN receiving view (grouped goods-in) --------------------------------
+export const fetchGrns = () => rpc<GrnRow[]>("grn_list", { p_limit: 200 });
+export const grnLineEdit = (grn: string, item: string, qty: number, price: number) =>
+  rpc<void>("grn_line_edit", { p_grn: grn, p_item: item, p_qty: qty, p_price: price });
+export const grnMarkPaid = (grn: string, on: boolean) =>
+  rpc<void>("grn_mark_paid", { p_grn: grn, p_on: on });
 export const whAdjust = (p_item: string, p_delta: number, p_note: string | null) =>
   rpc<string>("wh_adjust", { p_item, p_delta, p_note });
 export const issue = (p_item: string, p_qty: number, p_note: string | null) =>

@@ -1,4 +1,36 @@
-export type Role = "admin" | "branch" | "fnb" | "approver" | "receiver" | "accounts" | "dispatcher" | "housekeeping" | "rider";
+export type Role = "admin" | "branch" | "fnb" | "approver" | "receiver" | "accounts" | "dispatcher" | "housekeeping" | "rider" | "payments";
+
+// supply.grn_list() — one received GRN with its items, bills and paid status
+export interface GrnLine {
+  item_id: string;
+  name: string;
+  sku: string;
+  qty: number;
+  unit_price: number;
+  total: number;
+  mfg: string | null;
+  exp: string | null;
+  location: string | null;
+}
+export interface GrnBill {
+  id: string;
+  file_name: string | null;
+  status: string;
+  reject_reason: string | null;
+}
+export interface GrnRow {
+  grn: string;
+  vendor: string | null;
+  location: string | null;
+  received_by: string | null;
+  created_at: string;
+  total: number;
+  paid: boolean;
+  paid_by: string | null;
+  paid_at: string | null;
+  items: GrnLine[];
+  bills: GrnBill[];
+}
 
 export interface Notification {
   id: string;

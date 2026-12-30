@@ -13,6 +13,7 @@ import { DispatcherApp } from "@/components/DispatcherApp";
 import { HousekeepingApp } from "@/components/HousekeepingApp";
 import { AccountsApp } from "@/components/AccountsApp";
 import { RiderApp } from "@/components/RiderApp";
+import { PaymentsApp } from "@/components/PaymentsApp";
 
 export default function Page() {
   const [ready, setReady] = useState(false);
@@ -100,5 +101,6 @@ export default function Page() {
   if (profile.role === "housekeeping") return <HousekeepingApp profile={profile} />;
   if (profile.role === "accounts") return <AccountsApp profile={profile} />;
   if (profile.role === "rider") return <RiderApp profile={profile} />;
+  if (profile.role === "payments") return <PaymentsApp profile={profile} />;
   return <BranchApp profile={profile} />;
 }
