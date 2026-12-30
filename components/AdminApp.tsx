@@ -1753,7 +1753,7 @@ function BenchmarkTab({ items, benchmarks, branchBm, locations, onChanged, flash
   const [edits, setEdits] = useState<Record<string, { m?: string; r?: string }>>({});
   const [bEdits, setBEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const [groupBy, setGroupBy] = useState<"none" | "company" | "vendor">("none");
+  const [groupBy, setGroupBy] = useState<"company" | "vendor" | "market">("vendor");
   const [openG, setOpenG] = useState<Set<string>>(new Set());
 
   const mVal = (id: string) => edits[id]?.m ?? (bm.get(id) ? String(bm.get(id)!.monthly_qty) : "");
@@ -1775,10 +1775,9 @@ function BenchmarkTab({ items, benchmarks, branchBm, locations, onChanged, flash
   }, [items, q, onlySet, onlyShort, bm, hasStd, bEdits, bb, branches]);
 
   const grouped = useMemo(() => {
-    if (groupBy === "none") return null;
     const m = new Map<string, ItemWH[]>();
     rows.forEach((i) => {
-      const k = ((groupBy === "company" ? i.company : i.vendor) || "").trim() || "— (none)";
+      const k = ((groupBy === "company" ? i.company : groupBy === "vendor" ? i.vendor : i.market) || "").trim() || "— (none)";
       (m.get(k) ?? m.set(k, []).get(k)!).push(i);
     });
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
@@ -1809,10 +1808,10 @@ function BenchmarkTab({ items, benchmarks, branchBm, locations, onChanged, flash
         <label className="sub" style={{ display: "flex", alignItems: "center", gap: 6 }}><input type="checkbox" checked={onlyShort} onChange={(e) => setOnlyShort(e.target.checked)} /> Only shortfalls</label>
         <div className="field" style={{ margin: 0, minWidth: 150 }}>
           <label>Group by</label>
-          <select value={groupBy} onChange={(e) => { setGroupBy(e.target.value as "none" | "company" | "vendor"); setOpenG(new Set()); }}>
-            <option value="none">No grouping</option>
-            <option value="company">Company / brand</option>
+          <select value={groupBy} onChange={(e) => { setGroupBy(e.target.value as "company" | "vendor" | "market"); setOpenG(new Set()); }}>
             <option value="vendor">Vendor / supplier</option>
+            <option value="company">Company / brand</option>
+            <option value="market">Market</option>
           </select>
         </div>
         <div className="spacer" />
@@ -1847,7 +1846,6 @@ function BenchmarkTab({ items, benchmarks, branchBm, locations, onChanged, flash
                   <td className="num"><input className="qtyinput" style={{ width: 64 }} type="number" min="0" value={rVal(i.id)} onChange={(e) => setR(i.id, e.target.value)} placeholder="half" /></td>
                 </tr>
               ); };
-              if (groupBy === "none" || !grouped) return rows.map(renderRow);
               return grouped.map(([label, its]) => {
                 const isO = openG.has(label);
                 return (
