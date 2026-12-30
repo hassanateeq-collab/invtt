@@ -1425,7 +1425,7 @@ export function DNDocument({ d, req, onBack }: { d: Dispatch; req: Requisition |
         <div style={{ marginTop: 34, fontWeight: 700, fontSize: 13 }}>Signatures</div>
         <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", justifyContent: "space-between" }}>
           {sig("Requested by (branch)", req?.raised_by ?? null, req?.created_at ?? null)}
-          {sig("Approved by (Preha · Approver)", null, req?.decided_at ?? null)}
+          {sig("Approved by (Preha · Approver)", req?.decided_by ?? null, req?.decided_at ?? null)}
           {sig("Prepared / ready by (Warehouse)", req?.ready_by ?? null, req?.ready_at ?? null)}
           {sig("Received by", d.received_by ?? null, d.received_at ?? d.dispatched_at ?? null)}
         </div>
