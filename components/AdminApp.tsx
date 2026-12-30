@@ -1753,6 +1753,8 @@ function BenchmarkTab({ items, benchmarks, branchBm, locations, onChanged, flash
   const [edits, setEdits] = useState<Record<string, { m?: string; r?: string }>>({});
   const [bEdits, setBEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [groupBy, setGroupBy] = useState<"none" | "company" | "vendor">("none");
+  const [openG, setOpenG] = useState<Set<string>>(new Set());
 
   const mVal = (id: string) => edits[id]?.m ?? (bm.get(id) ? String(bm.get(id)!.monthly_qty) : "");
   const rVal = (id: string) => edits[id]?.r ?? (bm.get(id)?.reorder_at != null ? String(bm.get(id)!.reorder_at) : "");
@@ -1771,6 +1773,17 @@ function BenchmarkTab({ items, benchmarks, branchBm, locations, onChanged, flash
     return [...list].sort((a, b) => a.name.localeCompare(b.name));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, q, onlySet, onlyShort, bm, hasStd, bEdits, bb, branches]);
+
+  const grouped = useMemo(() => {
+    if (groupBy === "none") return null;
+    const m = new Map<string, ItemWH[]>();
+    rows.forEach((i) => {
+      const k = ((groupBy === "company" ? i.company : i.vendor) || "").trim() || "— (none)";
+      (m.get(k) ?? m.set(k, []).get(k)!).push(i);
+    });
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [rows, groupBy]);
+  const colCount = branches.length + 6;
 
   async function save() {
     const lines = items.map((i) => {
@@ -1794,6 +1807,14 @@ function BenchmarkTab({ items, benchmarks, branchBm, locations, onChanged, flash
         <div className="search"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items…" /></div>
         <label className="sub" style={{ display: "flex", alignItems: "center", gap: 6 }}><input type="checkbox" checked={onlySet} onChange={(e) => setOnlySet(e.target.checked)} /> Only items with a standard</label>
         <label className="sub" style={{ display: "flex", alignItems: "center", gap: 6 }}><input type="checkbox" checked={onlyShort} onChange={(e) => setOnlyShort(e.target.checked)} /> Only shortfalls</label>
+        <div className="field" style={{ margin: 0, minWidth: 150 }}>
+          <label>Group by</label>
+          <select value={groupBy} onChange={(e) => { setGroupBy(e.target.value as "none" | "company" | "vendor"); setOpenG(new Set()); }}>
+            <option value="none">No grouping</option>
+            <option value="company">Company / brand</option>
+            <option value="vendor">Vendor / supplier</option>
+          </select>
+        </div>
         <div className="spacer" />
         <button className="btn" disabled={busy} onClick={save}><Check size={15} /> Save</button>
       </div>
@@ -1806,25 +1827,39 @@ function BenchmarkTab({ items, benchmarks, branchBm, locations, onChanged, flash
               <th className="num">Total need</th><th>Status</th>
               <th className="num">Monthly</th><th className="num">Reorder</th>
             </tr></thead>
-            <tbody>{rows.map((i) => {
-              const total = totalNeeded(i);
-              const short = total - i.wh_qty;
-              return (
-              <tr key={i.id}>
-                <td className="strong">{i.name}<div className="sub">{i.sku}{i.company ? ` · ${i.company}` : ""}</div></td>
-                <td className="num sub">{i.is_dtb ? "—" : num(i.wh_qty)}</td>
-                {branches.map((b) => (
-                  <td key={b.code} className="num">
-                    {i.is_dtb ? <span className="sub">—</span> :
-                      <input className="qtyinput" style={{ width: 54 }} type="number" min="0" value={bVal(i.id, b.code)} onChange={(e) => setB(i.id, b.code, e.target.value)} placeholder="—" />}
-                  </td>
-                ))}
-                <td className="num strong" style={short > 0 ? { color: "#b91c1c" } : undefined}>{i.is_dtb ? "—" : num(total)}</td>
-                <td>{i.is_dtb ? <Badge tone="indigo">DTB</Badge> : total <= 0 ? <span className="sub">—</span> : short > 0 ? <Badge tone="red">Order {num(short)}</Badge> : <Badge tone="green">OK</Badge>}</td>
-                <td className="num"><input className="qtyinput" style={{ width: 64 }} type="number" min="0" value={mVal(i.id)} onChange={(e) => setM(i.id, e.target.value)} placeholder="—" /></td>
-                <td className="num"><input className="qtyinput" style={{ width: 64 }} type="number" min="0" value={rVal(i.id)} onChange={(e) => setR(i.id, e.target.value)} placeholder="half" /></td>
-              </tr>
-            ); })}</tbody>
+            <tbody>{(() => {
+              const renderRow = (i: ItemWH) => {
+                const total = totalNeeded(i);
+                const short = total - i.wh_qty;
+                return (
+                <tr key={i.id}>
+                  <td className="strong">{i.name}<div className="sub">{i.sku}{i.company ? ` · ${i.company}` : ""}{i.vendor ? ` · ${i.vendor}` : ""}</div></td>
+                  <td className="num sub">{i.is_dtb ? "—" : num(i.wh_qty)}</td>
+                  {branches.map((b) => (
+                    <td key={b.code} className="num">
+                      {i.is_dtb ? <span className="sub">—</span> :
+                        <input className="qtyinput" style={{ width: 54 }} type="number" min="0" value={bVal(i.id, b.code)} onChange={(e) => setB(i.id, b.code, e.target.value)} placeholder="—" />}
+                    </td>
+                  ))}
+                  <td className="num strong" style={short > 0 ? { color: "#b91c1c" } : undefined}>{i.is_dtb ? "—" : num(total)}</td>
+                  <td>{i.is_dtb ? <Badge tone="indigo">DTB</Badge> : total <= 0 ? <span className="sub">—</span> : short > 0 ? <Badge tone="red">Order {num(short)}</Badge> : <Badge tone="green">OK</Badge>}</td>
+                  <td className="num"><input className="qtyinput" style={{ width: 64 }} type="number" min="0" value={mVal(i.id)} onChange={(e) => setM(i.id, e.target.value)} placeholder="—" /></td>
+                  <td className="num"><input className="qtyinput" style={{ width: 64 }} type="number" min="0" value={rVal(i.id)} onChange={(e) => setR(i.id, e.target.value)} placeholder="half" /></td>
+                </tr>
+              ); };
+              if (groupBy === "none" || !grouped) return rows.map(renderRow);
+              return grouped.map(([label, its]) => {
+                const isO = openG.has(label);
+                return (
+                  <Fragment key={label}>
+                    <tr style={{ cursor: "pointer", background: "var(--panel2, #f8fafc)" }} onClick={() => setOpenG((s) => { const n = new Set(s); n.has(label) ? n.delete(label) : n.add(label); return n; })}>
+                      <td colSpan={colCount} className="strong">{isO ? <ChevronDown size={14} /> : <ChevronRight size={14} />} {label} <span className="sub2">· {its.length} item{its.length === 1 ? "" : "s"}</span></td>
+                    </tr>
+                    {isO && its.map(renderRow)}
+                  </Fragment>
+                );
+              });
+            })()}</tbody>
           </table>
         </div>
       </div>
