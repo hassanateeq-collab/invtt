@@ -777,17 +777,33 @@ function ItemModal({ item, options, onClose, onSaved }: { item: ItemWH | null; o
 
 // ---- Receive (goods-in) ----------------------------------------------------
 type RcvLine = { item_id: string; name: string; sku: string; company: string | null; vendor: string | null; in_wh: number; qty: string; price: string; mfg: string; exp: string };
+// The in-progress receiving draft is kept in the browser so it survives tab
+// switches and closing the tab, until the goods are actually received.
+const RCV_DRAFT_KEY = "rcv-draft-v1";
+function readRcvDraft(): { vendor: string; dest: string; lines: RcvLine[] } {
+  try { const r = JSON.parse(localStorage.getItem(RCV_DRAFT_KEY) || "null"); if (r && Array.isArray(r.lines)) return { vendor: r.vendor ?? "", dest: r.dest ?? "WH", lines: r.lines }; } catch { /* ignore */ }
+  return { vendor: "", dest: "WH", lines: [] };
+}
 function ReceiveTab({ items, vendors, locations, onChanged, flash }: {
   items: ItemWH[]; vendors: Vendor[]; locations: Location[]; onChanged: () => Promise<void>; flash: (m: string) => void;
 }) {
-  const [vendor, setVendor] = useState("");
-  const [dest, setDest] = useState("WH");
-  const [lines, setLines] = useState<RcvLine[]>([]);
+  const [vendor, setVendor] = useState(() => readRcvDraft().vendor);
+  const [dest, setDest] = useState(() => readRcvDraft().dest);
+  const [lines, setLines] = useState<RcvLine[]>(() => readRcvDraft().lines);
   const [addQ, setAddQ] = useState("");
   const [showAdd, setShowAdd] = useState(false);
   const [bills, setBills] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [grnKey, setGrnKey] = useState(0);
+
+  // Persist the draft (items, quantities, prices, dates, vendor, destination)
+  // so it is restored on return; cleared once the receipt is submitted.
+  useEffect(() => {
+    try {
+      if (lines.length === 0 && !vendor.trim()) localStorage.removeItem(RCV_DRAFT_KEY);
+      else localStorage.setItem(RCV_DRAFT_KEY, JSON.stringify({ vendor, dest, lines }));
+    } catch { /* ignore */ }
+  }, [vendor, dest, lines]);
 
   const addable = useMemo(() => {
     const v = vendor.trim().toLowerCase();
