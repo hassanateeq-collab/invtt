@@ -3331,6 +3331,7 @@ function BranchConsumptionTab() {
                                 {iopen && (
                                   <tr>
                                     <td colSpan={6} style={{ padding: 0, background: "var(--bg)" }}>
+                                      <div style={{ padding: "9px 12px 3px", fontWeight: 600 }}>{i.name}<span className="sub" style={{ fontWeight: 400, marginLeft: 6 }}>{i.sku} · dispatch history</span></div>
                                       {!idetails[ikey] ? <div className="empty">Loading…</div> : idetails[ikey].length === 0 ? <div className="empty">No movements in this period.</div> : (
                                         <table style={{ margin: 0 }}>
                                           <thead><tr><th>Date</th><th>Source</th><th>Ref</th><th className="num">Qty</th><th className="num">Unit cost</th><th className="num">Value</th></tr></thead>
