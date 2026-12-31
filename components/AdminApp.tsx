@@ -3230,6 +3230,8 @@ function BranchConsumptionTab() {
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
   const [items, setItems] = useState<Record<string, BranchSpendRow[]>>({});
+  const [openItem, setOpenItem] = useState<string | null>(null);
+  const [idetails, setIDetails] = useState<Record<string, BranchSpendDetail[]>>({});
 
   function applyPreset(p: Preset) {
     setPreset(p); setOpen(null);
@@ -3238,7 +3240,7 @@ function BranchConsumptionTab() {
     else if (p !== "custom") { setFrom(daysAgo(Number(p))); setTo(today); }
   }
   const load = useCallback(async () => {
-    setLoading(true); setOpen(null); setItems({});
+    setLoading(true); setOpen(null); setItems({}); setOpenItem(null); setIDetails({});
     try { setRows(await fetchBranchConsumption(from || null, to || null)); } catch { /* ignore */ } finally { setLoading(false); }
   }, [from, to]);
   useEffect(() => { load(); }, [load]);
@@ -3247,6 +3249,12 @@ function BranchConsumptionTab() {
     if (open === branch) { setOpen(null); return; }
     setOpen(branch);
     if (!items[branch]) { try { const d = await fetchBranchSpend(branch, from || null, to || null); setItems((s) => ({ ...s, [branch]: d })); } catch { setItems((s) => ({ ...s, [branch]: [] })); } }
+  }
+  async function toggleItem(branch: string, itemId: string) {
+    const key = `${branch}|${itemId}`;
+    if (openItem === key) { setOpenItem(null); return; }
+    setOpenItem(key);
+    if (!idetails[key]) { try { const d = await fetchBranchSpendDetail(branch, itemId, from || null, to || null); setIDetails((s) => ({ ...s, [key]: d })); } catch { setIDetails((s) => ({ ...s, [key]: [] })); } }
   }
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -3269,7 +3277,7 @@ function BranchConsumptionTab() {
 
   return (
     <>
-      <div className="hint">What each <b>branch</b> consumed over a date range — stock dispatched to it plus direct-to-branch purchases. Click a branch to see the items with <b>quantity</b> and <b>price</b>.</div>
+      <div className="hint">What each <b>branch</b> consumed over a date range — stock dispatched to it plus direct-to-branch purchases. Click a branch to see its items, then an item to see its <b>dispatch dates</b> and quantities.</div>
       <div className="toolbar">
         <div className="segbtns">{presets.map((p) => <button key={p.v} className={cx("segbtn", preset === p.v && "on")} onClick={() => applyPreset(p.v)}>{p.label}</button>)}</div>
       </div>
@@ -3307,16 +3315,43 @@ function BranchConsumptionTab() {
                         {!items[b.branch] ? <div className="empty">Loading…</div> : items[b.branch].length === 0 ? <div className="empty">No items in this period.</div> : (
                           <table style={{ margin: 0 }}>
                             <thead><tr><th>Item</th><th>Category</th><th className="num">Qty consumed</th><th className="num">Avg unit price</th><th className="num">Total cost</th><th>Last</th></tr></thead>
-                            <tbody>{items[b.branch].map((i) => (
-                              <tr key={i.item_id}>
-                                <td className="strong">{i.name}<div className="sub">{i.sku}</div></td>
-                                <td className="sub">{i.category ?? "—"}</td>
-                                <td className="num">{num(i.total_qty)}</td>
-                                <td className="num">{money(i.total_qty ? i.total_spent / i.total_qty : 0)}</td>
-                                <td className="num strong">{money(i.total_spent)}</td>
-                                <td className="sub">{i.last_ts ? fmtDate(i.last_ts) : "—"}</td>
-                              </tr>
-                            ))}</tbody>
+                            <tbody>{items[b.branch].map((i) => {
+                              const ikey = `${b.branch}|${i.item_id}`;
+                              const iopen = openItem === ikey;
+                              return (
+                              <Fragment key={i.item_id}>
+                                <tr onClick={() => toggleItem(b.branch, i.item_id)} style={{ cursor: "pointer", background: iopen ? "var(--line2)" : undefined }}>
+                                  <td className="strong"><span style={{ display: "inline-flex", verticalAlign: "-2px", marginRight: 5, color: "var(--muted)" }}>{iopen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</span>{i.name}<div className="sub">{i.sku}</div></td>
+                                  <td className="sub">{i.category ?? "—"}</td>
+                                  <td className="num">{num(i.total_qty)}</td>
+                                  <td className="num">{money(i.total_qty ? i.total_spent / i.total_qty : 0)}</td>
+                                  <td className="num strong">{money(i.total_spent)}</td>
+                                  <td className="sub">{i.last_ts ? fmtDate(i.last_ts) : "—"}</td>
+                                </tr>
+                                {iopen && (
+                                  <tr>
+                                    <td colSpan={6} style={{ padding: 0, background: "var(--bg)" }}>
+                                      {!idetails[ikey] ? <div className="empty">Loading…</div> : idetails[ikey].length === 0 ? <div className="empty">No movements in this period.</div> : (
+                                        <table style={{ margin: 0 }}>
+                                          <thead><tr><th>Date</th><th>Source</th><th>Ref</th><th className="num">Qty</th><th className="num">Unit cost</th><th className="num">Value</th></tr></thead>
+                                          <tbody>{idetails[ikey].map((e, idx) => (
+                                            <tr key={idx}>
+                                              <td className="strong">{fmtDate(e.ts)}</td>
+                                              <td className="sub">{e.source}</td>
+                                              <td className="sub">{e.ref ?? "—"}</td>
+                                              <td className="num">{num(e.qty ?? 0)}</td>
+                                              <td className="num">{e.unit_cost != null ? money(e.unit_cost) : "—"}</td>
+                                              <td className="num strong">{e.value != null ? money(e.value) : "—"}</td>
+                                            </tr>
+                                          ))}</tbody>
+                                        </table>
+                                      )}
+                                    </td>
+                                  </tr>
+                                )}
+                              </Fragment>
+                              );
+                            })}</tbody>
                           </table>
                         )}
                       </td>
