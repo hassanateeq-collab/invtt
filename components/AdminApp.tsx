@@ -3321,7 +3321,7 @@ function BranchConsumptionTab() {
                               return (
                               <Fragment key={i.item_id}>
                                 <tr onClick={() => toggleItem(b.branch, i.item_id)} style={{ cursor: "pointer", background: iopen ? "var(--line2)" : undefined }}>
-                                  <td className="strong"><span style={{ display: "inline-flex", verticalAlign: "-2px", marginRight: 5, color: "var(--muted)" }}>{iopen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</span>{i.name}<div className="sub">{i.sku}</div></td>
+                                  <td className="strong"><span style={{ display: "inline-flex", verticalAlign: "-2px", marginRight: 5, color: "var(--muted)" }}>{iopen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</span>{i.name}<div className="sub">{i.sku}{i.company ? ` · ${i.company}` : ""}{i.vendor ? ` · ${i.vendor}` : ""}</div></td>
                                   <td className="sub">{i.category ?? "—"}</td>
                                   <td className="num">{num(i.total_qty)}</td>
                                   <td className="num">{money(i.total_qty ? i.total_spent / i.total_qty : 0)}</td>

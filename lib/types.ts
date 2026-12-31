@@ -375,6 +375,8 @@ export interface BranchSpendRow {
   sku: string;
   name: string;
   category: string | null;
+  company: string | null;
+  vendor: string | null;
   times: number;
   total_qty: number;
   total_spent: number;
